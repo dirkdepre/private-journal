@@ -18,10 +18,10 @@
       </div>
     </header>
     <div class="kpis">
-      <div class="kpi"><div class="kpi-label">Totaal Afstand</div><div class="kpi-val accent" id="kpi-dist">—</div></div>
-      <div class="kpi"><div class="kpi-label">Loopsessies</div><div class="kpi-val" id="kpi-runs">—</div></div>
-      <div class="kpi"><div class="kpi-label">Looptijd</div><div class="kpi-val" id="kpi-hours">—</div></div>
-      <div class="kpi"><div class="kpi-label">Gem. Tempo</div><div class="kpi-val" id="kpi-pace">—</div></div>
+      <div class="kpi"><div class="kpi-label">Aantal km</div><div class="kpi-val accent" id="kpi-dist">—</div></div>
+      <div class="kpi"><div class="kpi-label">Aantal loopjes</div><div class="kpi-val" id="kpi-runs">—</div></div>
+      <div class="kpi"><div class="kpi-label">Gemiddelde afstand</div><div class="kpi-val" id="kpi-avg-dist">—</div></div>
+      <div class="kpi"><div class="kpi-label">Snelste loop (km/u)</div><div class="kpi-val" id="kpi-fastest">—</div></div>
     </div>
     <div class="card chart-card">
       <div class="chart-title">Loopeffort per jaar (km)</div>
@@ -89,10 +89,21 @@
       const s = res.stats || {};
       allRuns = res.runs || [];
       const totalDist = allRuns.reduce((sum, r) => sum + (parseFloat(String(r.distanceKm || 0).replace(',', '.')) || 0), 0);
+      const count = allRuns.length;
+      const avgDist = count ? totalDist / count : 0;
+      const fastestKmh = allRuns.reduce((best, r) => {
+        const d = parseFloat(String(r.distanceKm || 0).replace(',', '.')) || 0;
+        const m = parseFloat(String(r.durationMinutes || 0).replace(',', '.')) || 0;
+        if (d > 0 && m > 0) {
+          const kmh = d / (m / 60);
+          return kmh > best ? kmh : best;
+        }
+        return best;
+      }, 0);
       document.getElementById('kpi-dist').textContent = totalDist.toFixed(1).replace('.', ',') + ' km';
-      document.getElementById('kpi-runs').textContent = s.totalRuns || 0;
-      document.getElementById('kpi-hours').textContent = ((s.totalDurationMinutes || 0) / 60).toFixed(1).replace('.', ',') + ' uur';
-      document.getElementById('kpi-pace').textContent = (s.avgPace || '—') + ' /km';
+      document.getElementById('kpi-runs').textContent = count;
+      document.getElementById('kpi-avg-dist').textContent = avgDist.toFixed(2).replace('.', ',') + ' km';
+      document.getElementById('kpi-fastest').textContent = fastestKmh.toFixed(1).replace('.', ',') + ' km/u';
 
       const years = [...new Set(allRuns.map(r => (r.date || '').slice(0, 4)).filter(Boolean))].sort().reverse();
       document.getElementById('f-year').innerHTML = '<option value="">Alle jaren</option>' + years.map(y => `<option value="${y}">${y}</option>`).join('');
