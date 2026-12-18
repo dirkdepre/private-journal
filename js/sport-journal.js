@@ -37,7 +37,7 @@
       </section>
 
       <section class="sec grid-2">
-        <div class="card"><h3 id="t-monthly">Volume per maand</h3><p class="sec-lead">Gekozen jaar (staven) tegenover het jaar ervoor (lijn).</p><div class="chart-box"><canvas id="c-monthly"></canvas></div></div>
+        <div class="card"><h3 id="t-monthly">Volume per maand</h3><p class="sec-lead" id="s-monthly">Gekozen jaar (staven) tegenover het jaar ervoor (lijn).</p><div class="chart-box"><canvas id="c-monthly"></canvas></div></div>
         <div class="card"><h3>Cumulatief per jaar</h3><p class="sec-lead">Lig je voor of achter op vorige jaren?</p><div class="chart-box"><canvas id="c-cumul"></canvas></div></div>
       </section>
 
@@ -144,6 +144,13 @@
       renderTable(list);
     }
 
+    function periodLabel() {
+      if (S.period === 'all') return 'Alle jaren';
+      if (S.period === '12m') return 'Laatste 12 maanden';
+      if (S.period === 'ytd') return `Dit jaar (${new Date().getFullYear()})`;
+      return S.period;
+    }
+
     function renderKpis(list) {
       const km = list.reduce((s, i) => s + i.km, 0);
       const min = list.reduce((s, i) => s + i.min, 0);
@@ -152,8 +159,9 @@
       $('k-count').textContent = Fmt.int(list.length);
       $('k-avg').textContent = list.length ? Fmt.km(km / list.length) : '—';
       $('k-fast').textContent = fast ? Fmt.kmh(fast.kmh) : '—';
-      $('k-fast-sub').textContent = fast ? `${Fmt.date(fast.date)} · ${Fmt.km(fast.km)}` : '';
+      $('k-fast-sub').textContent = fast ? `${Fmt.date(fast.date)} · ${Fmt.km(fast.km)}` : 'Geen sessie in selectie';
       $('k-strip').innerHTML = `
+        <span>Selectie <strong>${esc(periodLabel())}${S.group ? ' · ' + esc(S.group) : ''}</strong></span>
         <span>Totale tijd <strong>${Fmt.hours(min)}</strong></span>
         <span>Gemiddeld ${esc(cfg.rate.label.toLowerCase())} <strong>${km > 0 ? cfg.rate.fmt(km, min) : '—'}</strong></span>
         <span>Gemiddelde snelheid <strong>${min > 0 ? Fmt.kmh(km / (min / 60)) : '—'}</strong></span>
@@ -168,10 +176,24 @@
     }
 
     function renderMonthly() {
-      const y = focusYear();
       const base = S.items.filter(i => byGroup(i) && bySearch(i));
+      if (S.period === 'all') {
+        const byY = {};
+        base.forEach(i => { byY[i.year] = (byY[i.year] || 0) + i.km; });
+        const yrs = Object.keys(byY).sort();
+        $('t-monthly').textContent = 'Volume per jaar';
+        $('s-monthly').textContent = 'Totaal aantal km per jaar (kies een jaar bovenaan voor maanddetails).';
+        Charts.draw('c-monthly', {
+          type: 'bar',
+          data: { labels: yrs, datasets: [{ label: 'km', data: yrs.map(y => Math.round(byY[y] * 10) / 10), backgroundColor: Charts.C.dirk }] },
+          options: { plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => Fmt.km(c.parsed.y, 1) } } }, scales: { y: { beginAtZero: true, title: { display: true, text: 'km' } }, x: { grid: { display: false } } } }
+        });
+        return;
+      }
+      const y = focusYear();
       const sum = (yr) => { const a = Array(12).fill(0); base.filter(i => Number(i.year) === yr).forEach(i => { a[i.month] += i.km; }); return a.map(v => Math.round(v * 10) / 10); };
       $('t-monthly').textContent = `Volume per maand · ${y}`;
+      $('s-monthly').textContent = `${y} (staven) tegenover ${y - 1} (stippellijn).`;
       Charts.draw('c-monthly', {
         type: 'bar',
         data: {
@@ -187,16 +209,20 @@
 
     function renderCumulative() {
       const base = S.items.filter(i => byGroup(i) && bySearch(i));
-      const years = [...new Set(base.map(i => Number(i.year)))].sort((a, b) => b - a).slice(0, 6).reverse();
+      const fy = focusYear();
+      const allYears = [...new Set(base.map(i => Number(i.year)))].sort((a, b) => b - a);
+      const picked = allYears.slice(0, 6);
+      if (allYears.includes(fy) && !picked.includes(fy)) picked[picked.length - 1] = fy;
+      const years = picked.sort((a, b) => a - b);
       const now = new Date();
       const ds = years.map((y, idx) => {
         const per = Array(12).fill(0);
         base.filter(i => Number(i.year) === y).forEach(i => { per[i.month] += i.km; });
         let run = 0;
         const data = per.map((v, m) => (y === now.getFullYear() && m > now.getMonth()) ? null : Math.round((run += v) * 10) / 10);
-        const isFocus = idx === years.length - 1;
-        const col = isFocus ? Charts.C.dirk : Charts.C.series[(years.length - 1 - idx) % Charts.C.series.length];
-        return { label: String(y), data, borderColor: col, backgroundColor: col, borderWidth: isFocus ? 3 : 1.5, pointRadius: isFocus ? 3 : 0 };
+        const isFocus = y === fy;
+        const col = isFocus ? Charts.C.dirk : (/^\d{4}$/.test(S.period) ? 'rgba(126,119,110,0.38)' : Charts.C.series[(years.length - 1 - idx) % Charts.C.series.length]);
+        return { label: String(y), data, borderColor: col, backgroundColor: col, borderWidth: isFocus ? 3 : 1.4, pointRadius: isFocus ? 3 : 0 };
       });
       Charts.draw('c-cumul', {
         type: 'line', data: { labels: Fmt.MONTHS, datasets: ds },
