@@ -88,7 +88,8 @@
       const res = await fetchJson('runs');
       const s = res.stats || {};
       allRuns = res.runs || [];
-      document.getElementById('kpi-dist').textContent = (s.totalDistance || 0).toFixed(1).replace('.', ',') + ' km';
+      const totalDist = allRuns.reduce((sum, r) => sum + (parseFloat(String(r.distanceKm || 0).replace(',', '.')) || 0), 0);
+      document.getElementById('kpi-dist').textContent = totalDist.toFixed(1).replace('.', ',') + ' km';
       document.getElementById('kpi-runs').textContent = s.totalRuns || 0;
       document.getElementById('kpi-hours').textContent = ((s.totalDurationMinutes || 0) / 60).toFixed(1).replace('.', ',') + ' uur';
       document.getElementById('kpi-pace').textContent = (s.avgPace || '—') + ' /km';
