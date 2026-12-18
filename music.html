@@ -23,6 +23,10 @@
       <div class="kpi"><div class="kpi-label" id="kpi-top1-lbl">#1 in Chart</div><div class="kpi-val" id="kpi-top1" style="font-size:18px;line-height:1.3;">—</div></div>
       <div class="kpi"><div class="kpi-label">Max Epic Points</div><div class="kpi-val" id="kpi-maxpts">—</div></div>
     </div>
+    <div class="card chart-card">
+      <div class="chart-title">Top 10 Artiesten in selectie (aantal nummers)</div>
+      <div id="music-chart"></div>
+    </div>
     <div class="toolbar">
       <div class="filters">
         <select class="filter-select" id="f-chart" onchange="renderEpic()">
@@ -69,6 +73,14 @@
       document.getElementById('kpi-artists').textContent = artists.length;
       document.getElementById('kpi-top1').textContent = list.length ? `${list[0].artist} — ${list[0].song}` : '—';
       document.getElementById('kpi-maxpts').textContent = list.length ? Math.max(...list.map(i => i.points)) : 0;
+
+      const counts = {};
+      list.forEach(i => { counts[i.artist] = (counts[i.artist] || 0) + 1; });
+      const top10 = Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 10);
+      const maxC = Math.max(...top10.map(x => x[1]), 1);
+      document.getElementById('music-chart').innerHTML = top10.length
+        ? `<div class="chart-bars">${top10.map(([name, c]) => `<div class="chart-col"><div class="chart-val">${c}</div><div class="chart-bar" style="height:${Math.max(6, Math.round((c / maxC) * 100))}%"></div><div class="chart-lbl" title="${name}" style="max-width:72px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${name}</div></div>`).join('')}</div>`
+        : '<p style="color:var(--soft);font-size:13px;">Geen data.</p>';
 
       document.getElementById('music-body').innerHTML = list.slice(0, 250).map(item =>
         `<tr><td><span class="badge">#${item.activeRank}</span></td><td><strong>${item.artist}</strong></td><td>${item.song}</td><td>${item.album}</td><td>${item.countIn}</td><td>${item.points}</td></tr>`
