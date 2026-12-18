@@ -1,0 +1,375 @@
+/* Private Journal · Music: verkenner rond Epic 100 */
+(function () {
+  const { esc } = Fmt;
+  const $ = (id) => document.getElementById(id);
+  const D = { lists: [], songs: [], points: {}, series: {} };
+  const UI = { showAll: false };
+
+  /* ---------- data ---------- */
+  function seriesName(l) {
+    if (l.series === 'Epic 100' || l.series === 'Mighty 100') return l.series;
+    return l.name.replace(/^[\d.\s-]+/, '').trim() || l.name;
+  }
+  function editionLabel(l) {
+    return (l.series === 'Epic 100' || l.series === 'Mighty 100') ? `${l.series} ${l.edition}` : l.name;
+  }
+  function prepare(raw) {
+    D.points = raw.points || {};
+    D.lists = raw.lists.map((l, idx) => ({ ...l, idx, series: seriesName(l), label: editionLabel(l), entries: [] }));
+    D.songs = raw.songs.map((s, id) => ({ id, a: s.a, s: s.s, al: s.al || '', c: s.c || 0, p: s.p || 0, r: s.r || 0, x: s.x || {} }));
+    D.songs.forEach(s => Object.entries(s.x).forEach(([li, rk]) => D.lists[li] && D.lists[li].entries.push({ id: s.id, rank: rk })));
+    D.lists.forEach(l => l.entries.sort((a, b) => a.rank - b.rank));
+    D.series = {};
+    D.lists.forEach(l => (D.series[l.series] = D.series[l.series] || []).push(l.idx));
+    Object.values(D.series).forEach(arr => arr.sort((a, b) => D.lists[a].sort - D.lists[b].sort));
+    D.lists.forEach(l => {
+      const arr = D.series[l.series], pos = arr.indexOf(l.idx);
+      l.prev = pos > 0 ? arr[pos - 1] : null;
+      l.editionsBefore = arr.slice(0, pos);
+    });
+    D.pointsLists = D.lists.filter(l => l.inPoints).length;
+    D.charted = D.songs.filter(s => s.p > 0 || Object.keys(s.x).length);
+    D.ultimate = D.songs.filter(s => s.p > 0).sort((a, b) => b.p - a.p || a.r - b.r);
+  }
+  const song = (id) => D.songs[id];
+  const latestList = () => D.lists.reduce((a, b) => (b.sort > a.sort ? b : a));
+  const songLink = (s) => `<a class="link" href="#nummer/${s.id}">${esc(s.s)}</a>`;
+  const songCell = (s) => `<strong>${esc(s.s)}</strong>${s.al ? `<div class="muted" style="font-size:12px">${esc(s.al)}</div>` : ''}`;
+  const artistLink = (name) => `<a class="link" href="#artiesten/${encodeURIComponent(name)}">${esc(name)}</a>`;
+  const spotify = (s) => `https://open.spotify.com/search/${encodeURIComponent(s.a + ' ' + s.s)}`;
+  const kpi = (label, val, sub, cls = '') => `<div class="kpi"><div class="kpi-label">${esc(label)}</div><div class="kpi-val ${cls}">${val}</div>${sub ? `<div class="kpi-sub">${sub}</div>` : ''}</div>`;
+
+  function listSelect(id, selected) {
+    const groups = Object.keys(D.series).sort((a, b) => {
+      const rank = n => (n === 'Mighty 100' ? 0 : n === 'Epic 100' ? 1 : 2);
+      return rank(a) - rank(b) || a.localeCompare(b);
+    });
+    return `<select class="select" id="${id}">` + groups.map(g =>
+      `<optgroup label="${esc(g)}">` + [...D.series[g]].reverse().map(i => `<option value="${i}" ${i === selected ? 'selected' : ''}>${esc(D.lists[i].label)}</option>`).join('') + '</optgroup>'
+    ).join('') + '</select>';
+  }
+
+  function movement(l, e) {
+    if (l.prev === null) return '<span class="muted">—</span>';
+    const s = song(e.id), prevRank = s.x[l.prev];
+    if (prevRank) {
+      const d = prevRank - e.rank;
+      return d > 0 ? `<span class="badge up">↑ ${d}</span>` : d < 0 ? `<span class="badge down">↓ ${-d}</span>` : '<span class="badge">=</span>';
+    }
+    return l.editionsBefore.some(i => s.x[i]) ? '<span class="badge back">TERUG</span>' : '<span class="badge new">NIEUW</span>';
+  }
+
+  /* ---------- views ---------- */
+  function viewLijsten(arg) {
+    const l = D.lists[arg !== undefined && D.lists[arg] ? Number(arg) : latestList().idx];
+    const prev = l.prev !== null ? D.lists[l.prev] : null;
+    const newCount = prev ? l.entries.filter(e => !l.editionsBefore.some(i => song(e.id).x[i])).length : null;
+    const backCount = prev ? l.entries.filter(e => !song(e.id).x[l.prev] && l.editionsBefore.some(i => song(e.id).x[i])).length : null;
+    const dropped = prev ? prev.entries.filter(e => !song(e.id).x[l.idx]) : [];
+    const artists = new Set(l.entries.map(e => song(e.id).a)).size;
+    const rows = UI.showAll ? l.entries : l.entries.slice(0, 100);
+    $('view').innerHTML = `
+      <div class="toolbar"><div class="filters">${listSelect('sel-list', l.idx)}</div>
+        <span class="mono">${prev ? 'Vergeleken met ' + esc(prev.label) : 'Losse lijst'}</span></div>
+      <section class="sec grid-4">
+        ${kpi('Nummers', Fmt.int(l.entries.length), '', 'accent')}
+        ${kpi('Nieuwkomers', newCount === null ? '—' : Fmt.int(newCount), prev ? 'nooit eerder in de reeks' : '')}
+        ${kpi('Terug van weg', backCount === null ? '—' : Fmt.int(backCount), prev ? 'eerder genoteerd, vorige keer niet' : '')}
+        ${kpi('Artiesten', Fmt.int(artists))}
+      </section>
+      ${prev ? `<section class="sec card"><h3>Top 10 door de edities heen</h3><p class="sec-lead">Positie van de huidige top 10 in de vorige edities van ${esc(l.series)}.</p><div class="chart-box tall"><canvas id="c-bump"></canvas></div></section>` : ''}
+      <section class="sec">
+        <div class="sec-head"><div><h2>${esc(l.label)}</h2><p class="sec-lead">Klik op een nummer voor het volledige verloop.</p></div></div>
+        <div class="card card-flush"><div class="table-wrap"><table class="clean">
+          <thead><tr><th class="num">#</th><th>Beweging</th><th>Artiest</th><th>Nummer</th><th class="num">Epic Rank</th><th class="num">Epic Points</th></tr></thead>
+          <tbody>${rows.map(e => { const s = song(e.id); return `<tr class="click" data-song="${s.id}"><td class="num"><span class="rank">${e.rank}</span></td><td>${movement(l, e)}</td><td>${esc(s.a)}</td><td>${songCell(s)}</td><td class="num">${s.r && s.p ? '#' + s.r : '—'}</td><td class="num">${s.p ? Fmt.int(s.p) : '—'}</td></tr>`; }).join('')}</tbody>
+        </table></div>
+        ${l.entries.length > 100 ? `<div class="pager"><span>${UI.showAll ? 'Alle' : 'Eerste 100 van'} ${l.entries.length} nummers</span><button class="btn btn-ghost" id="btn-all">${UI.showAll ? 'Toon top 100' : 'Toon alles'}</button></div>` : ''}</div>
+      </section>
+      ${dropped.length ? `<section class="sec"><div class="sec-head"><div><h2>Uitvallers</h2><p class="sec-lead">Stonden in ${esc(prev.label)}, nu niet meer.</p></div></div>
+        <div class="card card-flush"><div class="table-wrap"><table class="clean"><thead><tr><th class="num">Vorige #</th><th>Artiest</th><th>Nummer</th></tr></thead>
+        <tbody>${dropped.map(e => { const s = song(e.id); return `<tr class="click" data-song="${s.id}"><td class="num">${e.rank}</td><td>${esc(s.a)}</td><td>${esc(s.s)}</td></tr>`; }).join('')}</tbody></table></div></div></section>` : ''}`;
+    $('sel-list').onchange = e => { UI.showAll = false; location.hash = `lijsten/${e.target.value}`; };
+    if ($('btn-all')) $('btn-all').onclick = () => { UI.showAll = !UI.showAll; viewLijsten(l.idx); };
+    if (prev) {
+      const eds = [...l.editionsBefore.slice(-7), l.idx];
+      const top = l.entries.slice(0, 10);
+      Charts.draw('c-bump', {
+        type: 'line',
+        data: { labels: eds.map(i => D.lists[i].edition), datasets: top.map((e, k) => {
+          const s = song(e.id), col = Charts.C.series[k % Charts.C.series.length];
+          return { label: `${e.rank}. ${s.s}`, data: eds.map(i => s.x[i] || null), borderColor: col, backgroundColor: col, borderWidth: k < 3 ? 3 : 1.5, spanGaps: false };
+        }) },
+        options: { plugins: { legend: { position: 'right', labels: { font: { size: 11 } } } }, scales: { y: { reverse: true, min: 1, title: { display: true, text: 'positie' } }, x: { grid: { display: false } } } }
+      });
+    }
+  }
+
+  function streaks(s) {
+    let best = { len: 0 };
+    Object.entries(D.series).forEach(([name, arr]) => {
+      if (arr.length < 2) return;
+      let cur = 0, start = null;
+      arr.forEach((i, k) => {
+        if (s.x[i]) { if (!cur) start = k; cur++; if (cur > best.len) best = { len: cur, series: name, from: D.lists[arr[start]].edition, to: D.lists[i].edition }; }
+        else cur = 0;
+      });
+    });
+    return best;
+  }
+
+  function viewNummer(arg) {
+    const s = arg !== undefined && D.songs[arg] ? song(Number(arg)) : null;
+    $('view').innerHTML = `
+      <div class="suggest" style="max-width:560px">
+        <input class="input search" id="q-song" style="width:100%" type="search" placeholder="Zoek een nummer of artiest…" autocomplete="off">
+        <div class="suggest-list" id="sug" hidden></div>
+      </div>
+      <div id="song-detail"></div>`;
+    wireSearch();
+    if (!s) {
+      const picks = D.ultimate.slice(0, 12);
+      $('song-detail').innerHTML = `<section class="sec"><div class="sec-head"><div><h2>Snel naar</h2><p class="sec-lead">De top 12 van je ultieme lijst.</p></div></div>
+        <div class="card card-flush"><table class="clean"><tbody>${picks.map(p => `<tr class="click" data-song="${p.id}"><td class="num"><span class="rank">${p.r}</span></td><td>${esc(p.a)}</td><td><strong>${esc(p.s)}</strong></td><td class="num">${Fmt.int(p.p)} pt</td></tr>`).join('')}</tbody></table></div></section>`;
+      return;
+    }
+    const notes = Object.entries(s.x).map(([i, rk]) => ({ l: D.lists[i], rk })).sort((a, b) => a.l.sort - b.l.sort);
+    const best = [...notes].sort((a, b) => a.rk - b.rk)[0];
+    const st = streaks(s);
+    $('song-detail').innerHTML = `
+      <section class="sec card">
+        <div class="profile-head">
+          <div><p class="eyebrow">${artistLink(s.a)}</p><h2>${esc(s.s)}</h2>${s.al ? `<p class="sec-lead">Album: ${esc(s.al)}</p>` : ''}</div>
+          <a class="link" href="${spotify(s)}" target="_blank" rel="noopener">Beluister op Spotify ↗</a>
+        </div>
+      </section>
+      <section class="sec grid-4">
+        ${kpi('Epic Rank', s.p ? '#' + s.r : '—', s.p ? `van ${Fmt.int(D.ultimate.length)} nummers met punten` : 'nog geen punten', 'accent')}
+        ${kpi('Epic Points', s.p ? Fmt.int(s.p) : '0', `uit ${D.pointsLists} Epic- en Mighty-lijsten`)}
+        ${kpi('Noteringen', Fmt.int(notes.length), `in ${D.lists.length} lijsten`)}
+        ${kpi('Beste notering', best ? '#' + best.rk : '—', best ? esc(best.l.label) : '')}
+      </section>
+      <div class="kpi-strip">
+        <span>Eerste notering <strong>${notes[0] ? esc(notes[0].l.label) : '—'}</strong></span>
+        <span>Laatste notering <strong>${notes.length ? esc(notes[notes.length - 1].l.label) : '—'}</strong></span>
+        <span>Langste reeks <strong>${st.len ? `${st.len} edities op rij in ${esc(st.series)} (${esc(st.from)} – ${esc(st.to)})` : '—'}</strong></span>
+      </div>
+      <section class="sec card"><h3>Positieverloop</h3><p class="sec-lead">Per reeks door de jaren heen. #1 staat bovenaan; een onderbreking betekent niet genoteerd.</p><div class="chart-box tall"><canvas id="c-song"></canvas></div></section>
+      <section class="sec"><div class="sec-head"><div><h2>Alle noteringen</h2></div></div>
+        <div class="card card-flush"><div class="table-wrap"><table class="clean">
+          <thead><tr><th>Lijst</th><th>Reeks</th><th class="num">Positie</th><th class="num">Punten</th></tr></thead>
+          <tbody>${[...notes].reverse().map(n => `<tr class="click" data-list="${n.l.idx}"><td>${esc(n.l.label)}</td><td class="muted">${esc(n.l.series)}</td><td class="num"><span class="rank">${n.rk}</span></td><td class="num">${n.l.inPoints && D.points[n.rk] ? Fmt.int(D.points[n.rk]) : '<span class="muted">telt niet mee</span>'}</td></tr>`).join('') || '<tr><td colspan="4" class="empty">Nog geen noteringen.</td></tr>'}</tbody>
+        </table></div></div></section>`;
+    const toX = (l) => Math.floor(l.sort / 100) + ((l.sort % 100) - 1) / 12;
+    const ds = Object.entries(D.series).filter(([, arr]) => arr.length > 1 && arr.some(i => s.x[i])).map(([name, arr], k) => {
+      const col = name === 'Mighty 100' ? Charts.C.dirk : name === 'Epic 100' ? Charts.C.warm : Charts.C.series[(k + 2) % Charts.C.series.length];
+      return { label: name, data: arr.map(i => ({ x: toX(D.lists[i]), y: s.x[i] || null, lbl: D.lists[i].label })), borderColor: col, backgroundColor: col, spanGaps: false, pointRadius: 4 };
+    });
+    Charts.draw('c-song', {
+      type: 'line', data: { datasets: ds },
+      options: {
+        parsing: false,
+        plugins: { tooltip: { callbacks: { title: c => c[0].raw.lbl, label: c => `${c.dataset.label}: #${c.raw.y}` } } },
+        scales: { x: { type: 'linear', ticks: { stepSize: 1, callback: v => Math.floor(v) === v ? v : '' }, grid: { display: false } }, y: { reverse: true, min: 1, title: { display: true, text: 'positie' } } }
+      }
+    });
+  }
+
+  function wireSearch() {
+    const q = $('q-song'), sug = $('sug');
+    let hl = -1, results = [];
+    const run = () => {
+      const t = q.value.trim().toLowerCase();
+      if (t.length < 2) { sug.hidden = true; return; }
+      results = D.songs.map(s => {
+        const hay = `${s.a} ${s.s} ${s.al}`.toLowerCase();
+        const i = hay.indexOf(t);
+        return i < 0 ? null : { s, score: (s.s.toLowerCase().startsWith(t) || s.a.toLowerCase().startsWith(t) ? 0 : 1) * 1e6 - s.p };
+      }).filter(Boolean).sort((a, b) => a.score - b.score).slice(0, 12).map(r => r.s);
+      hl = -1;
+      sug.innerHTML = results.map((s, k) => `<div data-k="${k}"><strong>${esc(s.s)}</strong> <span class="sub">· ${esc(s.a)}${s.p ? ` · #${s.r}` : ''}</span></div>`).join('') || '<div class="sub">Geen resultaten</div>';
+      sug.hidden = false;
+    };
+    q.oninput = run;
+    q.onkeydown = e => {
+      const items = sug.querySelectorAll('[data-k]');
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault(); hl = Math.max(0, Math.min(items.length - 1, hl + (e.key === 'ArrowDown' ? 1 : -1)));
+        items.forEach((it, k) => it.classList.toggle('hl', k === hl));
+      } else if (e.key === 'Enter' && results.length) { location.hash = `nummer/${results[Math.max(hl, 0)].id}`; }
+    };
+    sug.onclick = e => { const it = e.target.closest('[data-k]'); if (it) location.hash = `nummer/${results[it.dataset.k].id}`; };
+    document.addEventListener('click', e => { if (!e.target.closest('.suggest')) sug.hidden = true; }, { once: true });
+  }
+
+  function viewUltiem() {
+    const top = D.ultimate.filter(s => s.r <= 100);
+    const bubble = D.ultimate.filter(s => s.r > 100).slice(0, 20);
+    const cutoff = top.length ? top[top.length - 1].p : 0;
+    const gap12 = D.ultimate.length > 1 ? D.ultimate[0].p - D.ultimate[1].p : 0;
+    const artists = new Set(top.map(s => s.a)).size;
+    const pts1 = D.points[1], pts100 = D.points[100];
+    $('view').innerHTML = `
+      <div class="note-strip"><strong>Hoe werkt Epic Points?</strong> Elke notering in een van de ${D.pointsLists} Epic 100- en Mighty 100-lijsten levert punten op volgens de tabel <em>1-100</em>${pts1 ? ` (#1 = ${Fmt.int(pts1)} punten${pts100 ? `, #100 = ${Fmt.int(pts100)}` : ''})` : ''}. De som bepaalt de Epic Rank. Genrelijsten, Top 500 en Live 'n' Loud tellen niet mee.</div>
+      <section class="sec grid-4">
+        ${kpi('Grens top 100', Fmt.int(cutoff) + ' pt', 'punten van plaats 100', 'accent')}
+        ${kpi('Leider', top[0] ? esc(top[0].s) : '—', top[0] ? esc(top[0].a) : '', 'small')}
+        ${kpi('Kloof #1 – #2', Fmt.int(gap12) + ' pt')}
+        ${kpi('Artiesten in top 100', Fmt.int(artists))}
+      </section>
+      <section class="sec card"><h3>Punten per positie</h3><p class="sec-lead">Top 100 in teal, de twintig nummers die op de wip staan in goud.</p><div class="chart-box"><canvas id="c-ult"></canvas></div></section>
+      <section class="sec"><div class="sec-head"><div><h2>De ultieme 100</h2><p class="sec-lead">Gerangschikt op Epic Points.</p></div></div>
+        <div class="card card-flush"><div class="table-wrap"><table class="clean">
+          <thead><tr><th class="num">#</th><th>Artiest</th><th>Nummer</th><th class="num">Punten</th><th class="num">Kloof ↑</th><th class="num">Noteringen</th><th class="num">Beste</th></tr></thead>
+          <tbody>${top.map((s, k) => {
+            const best = Math.min(...Object.values(s.x));
+            const gap = k > 0 ? top[k - 1].p - s.p : 0;
+            return `<tr class="click" data-song="${s.id}"><td class="num"><span class="rank">${s.r}</span></td><td>${esc(s.a)}</td><td>${songCell(s)}</td><td class="num">${Fmt.int(s.p)}</td><td class="num muted">${k ? (gap ? '−' + Fmt.int(gap) : '=') : '—'}</td><td class="num">${Object.keys(s.x).length}</td><td class="num">${isFinite(best) ? '#' + best : '—'}</td></tr>`;
+          }).join('')}</tbody></table></div></div></section>
+      <section class="sec"><div class="sec-head"><div><h2>Op de wip</h2><p class="sec-lead">Plaatsen 101 tot 120, en hoeveel punten ze tekortkomen voor de top 100.</p></div></div>
+        <div class="card card-flush"><div class="table-wrap"><table class="clean">
+          <thead><tr><th class="num">#</th><th>Artiest</th><th>Nummer</th><th class="num">Punten</th><th class="num">Tekort</th></tr></thead>
+          <tbody>${bubble.map(s => `<tr class="click" data-song="${s.id}"><td class="num">${s.r}</td><td>${esc(s.a)}</td><td>${songCell(s)}</td><td class="num">${Fmt.int(s.p)}</td><td class="num">${Fmt.int(cutoff - s.p + 1)}</td></tr>`).join('')}</tbody>
+        </table></div></div></section>`;
+    const chartSet = [...top, ...bubble];
+    Charts.draw('c-ult', {
+      type: 'bar',
+      data: { labels: chartSet.map(s => s.r), datasets: [{ label: 'Epic Points', data: chartSet.map(s => s.p), backgroundColor: chartSet.map(s => s.r <= 100 ? Charts.C.dirk : Charts.C.warm), barPercentage: 1, categoryPercentage: 0.9 }] },
+      options: { plugins: { legend: { display: false }, tooltip: { callbacks: { title: c => { const s = chartSet[c[0].dataIndex]; return `#${s.r} ${s.a} – ${s.s}`; }, label: c => `${Fmt.int(c.parsed.y)} punten` } } }, scales: { x: { ticks: { maxTicksLimit: 12 }, grid: { display: false } }, y: { beginAtZero: true } } }
+    });
+  }
+
+  function artistStats() {
+    const m = {};
+    D.charted.forEach(s => {
+      const a = m[s.a] = m[s.a] || { name: s.a, points: 0, songs: 0, top100: 0, notes: 0, best: null };
+      a.points += s.p; a.songs++; a.notes += Object.keys(s.x).length;
+      if (s.p && s.r <= 100) a.top100++;
+      if (!a.best || s.p > a.best.p) a.best = s;
+    });
+    return Object.values(m).sort((a, b) => b.points - a.points || b.notes - a.notes);
+  }
+
+  function viewArtiesten(arg) {
+    const stats = artistStats();
+    const name = arg ? decodeURIComponent(arg) : null;
+    const a = name ? stats.find(x => x.name === name) : null;
+    if (a) {
+      const songs = D.charted.filter(s => s.a === a.name).sort((x, y) => y.p - x.p || Object.keys(y.x).length - Object.keys(x.x).length);
+      const perSeries = {};
+      songs.forEach(s => Object.keys(s.x).forEach(i => { const sr = D.lists[i].series; perSeries[sr] = (perSeries[sr] || 0) + 1; }));
+      $('view').innerHTML = `
+        <p><a class="link" href="#artiesten">← Alle artiesten</a></p>
+        <section class="sec card"><p class="eyebrow">Artiest</p><h2>${esc(a.name)}</h2></section>
+        <section class="sec grid-4">
+          ${kpi('Totale punten', Fmt.int(a.points), `#${stats.indexOf(a) + 1} van ${stats.length} artiesten`, 'accent')}
+          ${kpi('Nummers', Fmt.int(a.songs))}
+          ${kpi('In de ultieme 100', Fmt.int(a.top100))}
+          ${kpi('Noteringen', Fmt.int(a.notes))}
+        </section>
+        <section class="sec card"><h3>Noteringen per reeks</h3><div class="chart-box short"><canvas id="c-art"></canvas></div></section>
+        <section class="sec"><div class="card card-flush"><div class="table-wrap"><table class="clean">
+          <thead><tr><th>Nummer</th><th class="num">Epic Rank</th><th class="num">Punten</th><th class="num">Noteringen</th></tr></thead>
+          <tbody>${songs.map(s => `<tr class="click" data-song="${s.id}"><td>${songCell(s)}</td><td class="num">${s.p ? '#' + s.r : '—'}</td><td class="num">${Fmt.int(s.p)}</td><td class="num">${Object.keys(s.x).length}</td></tr>`).join('')}</tbody>
+        </table></div></div></section>`;
+      const ent = Object.entries(perSeries).sort((x, y) => y[1] - x[1]);
+      Charts.draw('c-art', { type: 'bar', data: { labels: ent.map(e => e[0]), datasets: [{ data: ent.map(e => e[1]), backgroundColor: Charts.C.dirk }] }, options: { indexAxis: 'y', plugins: { legend: { display: false } }, scales: { x: { beginAtZero: true, ticks: { precision: 0 } }, y: { grid: { display: false } } } } });
+      return;
+    }
+    $('view').innerHTML = `
+      <section class="card"><h3>Top 15 artiesten op Epic Points</h3><div class="chart-box tall"><canvas id="c-arts"></canvas></div></section>
+      <section class="sec">
+        <div class="sec-head"><div><h2>Alle artiesten</h2><p class="sec-lead">${Fmt.int(stats.length)} artiesten met minstens één notering.</p></div>
+          <input class="input search" id="q-art" type="search" placeholder="Zoek een artiest…"></div>
+        <div class="card card-flush"><div class="table-wrap"><table class="clean">
+          <thead><tr><th class="num">#</th><th>Artiest</th><th class="num">Punten</th><th class="num">Nummers</th><th class="num">In top 100</th><th class="num">Noteringen</th><th>Sterkste nummer</th></tr></thead>
+          <tbody id="art-body"></tbody></table></div></div>
+      </section>`;
+    const body = (t) => stats.map((x, k) => ({ x, k })).filter(({ x }) => !t || x.name.toLowerCase().includes(t)).slice(0, 150)
+      .map(({ x, k }) => `<tr class="click" data-artist="${esc(x.name)}"><td class="num">${k + 1}</td><td><strong>${esc(x.name)}</strong></td><td class="num">${Fmt.int(x.points)}</td><td class="num">${x.songs}</td><td class="num">${x.top100 || '—'}</td><td class="num">${x.notes}</td><td class="muted">${esc(x.best ? x.best.s : '')}</td></tr>`).join('');
+    $('art-body').innerHTML = body('');
+    $('q-art').oninput = e => { $('art-body').innerHTML = body(e.target.value.trim().toLowerCase()); };
+    const t15 = stats.slice(0, 15);
+    Charts.draw('c-arts', { type: 'bar', data: { labels: t15.map(x => x.name), datasets: [{ data: t15.map(x => x.points), backgroundColor: Charts.C.dirk }] }, options: { indexAxis: 'y', plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => `${Fmt.int(c.parsed.x)} punten` } } }, scales: { x: { beginAtZero: true }, y: { grid: { display: false } } } } });
+  }
+
+  function viewVergelijk(argA, argB) {
+    const mighty = D.series['Mighty 100'] || [];
+    const defB = mighty.length ? mighty[mighty.length - 1] : latestList().idx;
+    const defA = mighty.length > 1 ? mighty[mighty.length - 2] : D.lists[0].idx;
+    const A = D.lists[argA !== undefined && D.lists[argA] ? Number(argA) : defA];
+    const B = D.lists[argB !== undefined && D.lists[argB] ? Number(argB) : defB];
+    const inA = new Map(A.entries.map(e => [e.id, e.rank])), inB = new Map(B.entries.map(e => [e.id, e.rank]));
+    const common = [...inB.keys()].filter(id => inA.has(id)).map(id => ({ s: song(id), a: inA.get(id), b: inB.get(id), d: inA.get(id) - inB.get(id) }));
+    const risers = [...common].filter(c => c.d > 0).sort((x, y) => y.d - x.d).slice(0, 10);
+    const fallers = [...common].filter(c => c.d < 0).sort((x, y) => x.d - y.d).slice(0, 10);
+    const onlyB = B.entries.filter(e => !inA.has(e.id)), onlyA = A.entries.filter(e => !inB.has(e.id));
+    const tbl = (title, lead, rows, head) => `<div class="card card-flush"><div style="padding:16px 18px 6px"><h3>${title}</h3><p class="sec-lead">${lead}</p></div><div class="table-wrap" style="max-height:420px;overflow-y:auto"><table class="clean"><thead><tr>${head}</tr></thead><tbody>${rows || '<tr><td colspan="4" class="empty">Geen</td></tr>'}</tbody></table></div></div>`;
+    $('view').innerHTML = `
+      <div class="toolbar"><div class="filters"><span class="mono">Lijst A</span>${listSelect('sel-a', A.idx)}<span class="mono">Lijst B</span>${listSelect('sel-b', B.idx)}</div></div>
+      <section class="sec grid-4">
+        ${kpi('Gemeenschappelijk', Fmt.int(common.length), 'in beide lijsten', 'accent')}
+        ${kpi('Alleen in B', Fmt.int(onlyB.length))}
+        ${kpi('Alleen in A', Fmt.int(onlyA.length))}
+        ${kpi('Grootste stijger', risers[0] ? '↑ ' + risers[0].d : '—', risers[0] ? esc(risers[0].s.s) : '')}
+      </section>
+      <section class="sec grid-2">
+        ${tbl('Stijgers', 'Beter geplaatst in B dan in A.', risers.map(c => `<tr class="click" data-song="${c.s.id}"><td>${esc(c.s.s)}<div class="muted">${esc(c.s.a)}</div></td><td class="num">${c.a} → ${c.b}</td><td class="num"><span class="badge up">↑ ${c.d}</span></td></tr>`).join(''), '<th>Nummer</th><th class="num">A → B</th><th class="num">Δ</th>')}
+        ${tbl('Dalers', 'Slechter geplaatst in B dan in A.', fallers.map(c => `<tr class="click" data-song="${c.s.id}"><td>${esc(c.s.s)}<div class="muted">${esc(c.s.a)}</div></td><td class="num">${c.a} → ${c.b}</td><td class="num"><span class="badge down">↓ ${-c.d}</span></td></tr>`).join(''), '<th>Nummer</th><th class="num">A → B</th><th class="num">Δ</th>')}
+      </section>
+      <section class="sec grid-2">
+        ${tbl('Nieuw in B', esc(B.label), onlyB.map(e => `<tr class="click" data-song="${e.id}"><td class="num">${e.rank}</td><td>${esc(song(e.id).s)}<div class="muted">${esc(song(e.id).a)}</div></td></tr>`).join(''), '<th class="num">#</th><th>Nummer</th>')}
+        ${tbl('Weg uit A', esc(A.label), onlyA.map(e => `<tr class="click" data-song="${e.id}"><td class="num">${e.rank}</td><td>${esc(song(e.id).s)}<div class="muted">${esc(song(e.id).a)}</div></td></tr>`).join(''), '<th class="num">#</th><th>Nummer</th>')}
+      </section>`;
+    $('sel-a').onchange = e => { location.hash = `vergelijk/${e.target.value}/${B.idx}`; };
+    $('sel-b').onchange = e => { location.hash = `vergelijk/${A.idx}/${e.target.value}`; };
+  }
+
+  function viewEvergreens() {
+    const block = (name) => {
+      const arr = D.series[name] || [];
+      const always = D.songs.filter(s => arr.length && arr.every(i => s.x[i]))
+        .map(s => ({ s, avg: arr.reduce((t, i) => t + s.x[i], 0) / arr.length })).sort((a, b) => a.avg - b.avg);
+      return `<div class="card card-flush"><div style="padding:16px 18px 6px"><h3>Altijd in ${esc(name)}</h3><p class="sec-lead">In alle ${arr.length} edities (${esc(arr.length ? D.lists[arr[0]].edition : '')} – ${esc(arr.length ? D.lists[arr[arr.length - 1]].edition : '')}).</p></div>
+        <div class="table-wrap"><table class="clean"><thead><tr><th>Nummer</th><th class="num">Gem. positie</th></tr></thead>
+        <tbody>${always.map(x => `<tr class="click" data-song="${x.s.id}"><td><strong>${esc(x.s.s)}</strong><div class="muted">${esc(x.s.a)}</div></td><td class="num">${Fmt.dec(x.avg, 1)}</td></tr>`).join('') || '<tr><td colspan="2" class="empty">Geen enkel nummer stond in elke editie.</td></tr>'}</tbody></table></div></div>`;
+    };
+    const longest = D.charted.map(s => ({ s, st: streaks(s) })).filter(x => x.st.len > 1).sort((a, b) => b.st.len - a.st.len || b.s.p - a.s.p).slice(0, 25);
+    $('view').innerHTML = `
+      <section class="grid-2">${block('Epic 100')}${block('Mighty 100')}</section>
+      <section class="sec"><div class="sec-head"><div><h2>Langste reeksen</h2><p class="sec-lead">Het grootste aantal edities op rij in dezelfde reeks.</p></div></div>
+        <div class="card card-flush"><div class="table-wrap"><table class="clean">
+          <thead><tr><th class="num">Edities</th><th>Nummer</th><th>Reeks</th><th>Periode</th></tr></thead>
+          <tbody>${longest.map(x => `<tr class="click" data-song="${x.s.id}"><td class="num"><span class="rank">${x.st.len}</span></td><td><strong>${esc(x.s.s)}</strong><div class="muted">${esc(x.s.a)}</div></td><td>${esc(x.st.series)}</td><td class="muted">${esc(x.st.from)} – ${esc(x.st.to)}</td></tr>`).join('')}</tbody>
+        </table></div></div></section>`;
+  }
+
+  /* ---------- router ---------- */
+  const VIEWS = { lijsten: viewLijsten, nummer: viewNummer, ultiem: viewUltiem, artiesten: viewArtiesten, vergelijk: viewVergelijk, evergreens: viewEvergreens };
+  function route() {
+    const [name, a, b] = (location.hash.replace(/^#/, '') || 'lijsten').split('/');
+    const view = VIEWS[name] ? name : 'lijsten';
+    document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.view === view));
+    VIEWS[view](a, b);
+    window.scrollTo(0, 0);
+  }
+
+  document.addEventListener('click', e => {
+    const tab = e.target.closest('.tab');
+    if (tab) { UI.showAll = false; location.hash = tab.dataset.view; return; }
+    if (e.target.closest('a')) return;
+    const row = e.target.closest('[data-song],[data-list],[data-artist]');
+    if (!row) return;
+    if (row.dataset.song !== undefined) location.hash = `nummer/${row.dataset.song}`;
+    else if (row.dataset.list !== undefined) location.hash = `lijsten/${row.dataset.list}`;
+    else location.hash = `artiesten/${encodeURIComponent(row.dataset.artist)}`;
+  });
+
+  window.addEventListener('hashchange', route);
+  Api.boot(async () => {
+    prepare(await Api.get('epic'));
+    $('loading').hidden = true; $('app').hidden = false;
+    $('lead').textContent = `${Fmt.int(D.charted.length)} genoteerde nummers in ${D.lists.length} lijsten, live uit Google Sheets.`;
+    route();
+  }).catch(e => { $('loading').textContent = 'Kon de data niet laden: ' + e.message; });
+})();

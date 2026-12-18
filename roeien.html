@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex, nofollow" />
   <title>Roeien · Private Journal · dirkdepre.net</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -10,66 +11,46 @@
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <div class="container">
-    <header>
-      <div>
-        <div class="eyebrow">dirkdepre.net · Private Journal</div>
-        <h1>🚣 Roeien — Rowing Journal</h1>
-      </div>
-    </header>
-    <div class="kpis">
-      <div class="kpi"><div class="kpi-label">Totaal Afstand</div><div class="kpi-val accent" id="kpi-dist">—</div></div>
-      <div class="kpi"><div class="kpi-label">Roeisessies</div><div class="kpi-val" id="kpi-count">—</div></div>
-      <div class="kpi"><div class="kpi-label">Roeitijd</div><div class="kpi-val" id="kpi-hours">—</div></div>
-      <div class="kpi"><div class="kpi-label">Gem. Split</div><div class="kpi-val" id="kpi-split">—</div></div>
-    </div>
-    <div class="card chart-card">
-      <div class="chart-title">Roei-effort per jaar (km)</div>
-      <div id="rowing-chart"></div>
-    </div>
-    <div class="toolbar">
-      <div class="filters">
-        <input class="search" id="q" type="text" placeholder="Zoek op datum of notitie..." oninput="render()" />
-        <select class="filter-select" id="f-year" onchange="render()"><option value="">Alle jaren</option></select>
-      </div>
-    </div>
-    <div class="card">
-      <table>
-        <thead><tr><th>Datum</th><th>Afstand (km)</th><th>Duur (mm:ss)</th><th>Split /500m</th><th>Watts</th></tr></thead>
-        <tbody id="rowing-body"><tr><td colspan="5">Laden uit Google Sheets...</td></tr></tbody>
-      </table>
-    </div>
-  </div>
-  <script src="app.js"></script>
+  <main class="container" id="root"></main>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="js/format.js"></script>
+  <script src="js/charts.js"></script>
+  <script src="js/api.js"></script>
+  <script src="js/sport-journal.js"></script>
   <script>
-    let allRowing = [];
-    function render() {
-      const q = document.getElementById('q').value.toLowerCase();
-      const yr = document.getElementById('f-year').value;
-      const filtered = allRowing.filter(r => {
-        if (yr && !(r.date || '').startsWith(yr)) return false;
-        if (q && !`${r.date} ${r.split500m} ${r.watts}`.toLowerCase().includes(q)) return false;
-        return true;
-      });
-      document.getElementById('rowing-body').innerHTML = filtered.slice(0, 150).map(r =>
-        `<tr><td>${r.date || ''}</td><td>${formatKm(r.distanceM, true)}</td><td>${formatMmSs(r.durationMinutes)}</td><td>${r.split500m || ''}</td><td>${r.watts || ''}</td></tr>`
-      ).join('') || '<tr><td colspan="5">Geen roeisessies gevonden.</td></tr>';
-    }
-    (async () => {
-      const res = await fetchJson('runs');
-      const rs = res.rowingStats || {};
-      allRowing = res.rowing || [];
-      document.getElementById('kpi-dist').textContent = ((rs.totalDistanceM || 0) / 1000).toFixed(1).replace('.', ',') + ' km';
-      document.getElementById('kpi-count').textContent = rs.totalSessions || 0;
-      document.getElementById('kpi-hours').textContent = ((rs.totalDurationMinutes || 0) / 60).toFixed(1).replace('.', ',') + ' uur';
-      document.getElementById('kpi-split').textContent = (rs.avgSplit500m || '—') + ' /500m';
-
-      const years = [...new Set(allRowing.map(r => (r.date || '').slice(0, 4)).filter(Boolean))].sort().reverse();
-      document.getElementById('f-year').innerHTML = '<option value="">Alle jaren</option>' + years.map(y => `<option value="${y}">${y}</option>`).join('');
-
-      renderYearlyChart('rowing-chart', allRowing, r => (r.date || '').slice(0, 4), r => (parseFloat(String(r.distanceM || 0).replace(',', '.')) || 0) / 1000);
-      render();
-    })();
+    SportJournal.init({
+      title: 'Roeien',
+      lead: 'Rowing journal: volume, snelheid, regelmaat en records, live uit Google Sheets.',
+      unitSingular: 'roeisessie', unitPlural: 'roeisessies', addLabel: 'Nieuwe roeisessie',
+      source: res => res.rowing,
+      km: r => Fmt.num(r.distanceM) / 1000,
+      min: r => r.durationMinutes,
+      notes: r => r.journalNotes,
+      group: { label: 'Machine', all: 'Alle machines', get: r => r.machine, defaults: ['Concept2 RowErg'] },
+      rate: { label: 'Split', fmt: (km, min) => Fmt.split((min * 60) / (km * 2)) },
+      extraCols: [
+        { key: 'spm', label: 'SPM', get: r => r.strokeRateSpm },
+        { key: 'watts', label: 'Watt', get: r => r.watts }
+      ],
+      kpiExtra: rows => {
+        const spm = rows.map(r => Fmt.num(r.strokeRateSpm)).filter(Boolean);
+        const w = rows.map(r => Fmt.num(r.watts)).filter(Boolean);
+        const avg = a => a.length ? Math.round(a.reduce((s, v) => s + v, 0) / a.length) : null;
+        return `<span>Gemiddeld SPM <strong>${avg(spm) ?? '—'}</strong></span><span>Gemiddeld vermogen <strong>${avg(w) ? avg(w) + ' W' : '—'}</strong></span>`;
+      },
+      minFastKm: 0.5,
+      recordThresholds: [2, 5],
+      buckets: [0, 1, 2, 3, 5],
+      heatSteps: [1, 2, 3],
+      kmPlaceholder: 'bijv. 2,180',
+      extraInput: { label: 'Slagen per minuut (SPM)', placeholder: 'bijv. 28' },
+      toPayload: f => ({
+        action: 'addRowing', sportType: 'rowing',
+        date: f.date, startTime: (f.time || '12:00') + ':00', machine: f.group,
+        distanceM: Math.round(f.km * 1000), durationMinutes: Math.round(f.min * 100) / 100,
+        strokeRateSpm: f.extra, journalNotes: f.notes
+      })
+    });
   </script>
 </body>
 </html>
