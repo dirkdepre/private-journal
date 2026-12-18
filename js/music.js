@@ -277,7 +277,7 @@
       return;
     }
     $('view').innerHTML = `
-      <section class="card"><h3>Top 15 artiesten op Epic Points</h3><div class="chart-box tall"><canvas id="c-arts"></canvas></div></section>
+      <section class="card"><h3>Top 15 artiesten op Epic Points</h3><div class="chart-box" style="height:500px"><canvas id="c-arts"></canvas></div></section>
       <section class="sec">
         <div class="sec-head"><div><h2>Alle artiesten</h2><p class="sec-lead">${Fmt.int(stats.length)} artiesten met minstens één notering.</p></div>
           <input class="input search" id="q-art" type="search" placeholder="Zoek een artiest…"></div>
@@ -290,7 +290,7 @@
     $('art-body').innerHTML = body('');
     $('q-art').oninput = e => { $('art-body').innerHTML = body(e.target.value.trim().toLowerCase()); };
     const t15 = stats.slice(0, 15);
-    Charts.draw('c-arts', { type: 'bar', data: { labels: t15.map(x => x.name), datasets: [{ data: t15.map(x => x.points), backgroundColor: Charts.C.dirk }] }, options: { indexAxis: 'y', plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => `${Fmt.int(c.parsed.x)} punten` } } }, scales: { x: { beginAtZero: true }, y: { grid: { display: false } } } } });
+    Charts.draw('c-arts', { type: 'bar', data: { labels: t15.map(x => x.name), datasets: [{ data: t15.map(x => x.points), backgroundColor: Charts.C.dirk, barThickness: 18 }] }, options: { indexAxis: 'y', plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => `${Fmt.int(c.parsed.x)} punten` } } }, scales: { x: { beginAtZero: true }, y: { grid: { display: false }, ticks: { autoSkip: false, padding: 6 } } } } });
   }
 
   function viewVergelijk(argA, argB) {
@@ -406,6 +406,7 @@
       .map(l => ({ l, w: l.entries.find(e => e.rank === 1) }))
       .filter(x => x.w);
 
+    const no1Height = Math.max(380, songLeaders.length * 32 + 70);
     $('view').innerHTML = `
       <section class="grid-4">
         ${kpi('Lijsten met #1', Fmt.int(crowns.length), `${D.pointsLists} Epic/Mighty + ${specials.length} specials`, 'accent')}
@@ -416,8 +417,8 @@
 
       <section class="sec card">
         <h3>Meeste #1-noteringen per nummer</h3>
-        <p class="sec-lead">Epic 100 &amp; Mighty 100 in teal, speciale lijsten in goud.</p>
-        <div class="chart-box tall"><canvas id="c-no1"></canvas></div>
+        <p class="sec-lead" style="margin-bottom:12px">Epic 100 &amp; Mighty 100 in teal, speciale lijsten in goud.</p>
+        <div class="chart-box" style="height:${no1Height}px"><canvas id="c-no1"></canvas></div>
       </section>
 
       <section class="sec grid-2">
@@ -456,17 +457,21 @@
     Charts.draw('c-no1', {
       type: 'bar',
       data: {
-        labels: songLeaders.map(x => `${x.s.s} (${x.s.a})`),
+        labels: songLeaders.map(x => {
+          const t = x.s.s.length > 34 ? x.s.s.slice(0, 32) + '…' : x.s.s;
+          return `${t} (${x.s.a})`;
+        }),
         datasets: [
-          { label: 'Epic 100 / Mighty 100', data: songLeaders.map(x => x.main), backgroundColor: Charts.C.dirk },
-          { label: 'Speciale lijsten', data: songLeaders.map(x => x.other), backgroundColor: Charts.C.warm }
+          { label: 'Epic 100 / Mighty 100', data: songLeaders.map(x => x.main), backgroundColor: Charts.C.dirk, barThickness: 18 },
+          { label: 'Speciale lijsten', data: songLeaders.map(x => x.other), backgroundColor: Charts.C.warm, barThickness: 18 }
         ]
       },
       options: {
         indexAxis: 'y',
+        layout: { padding: { top: 6, right: 12, bottom: 4 } },
         scales: {
           x: { stacked: true, beginAtZero: true, ticks: { precision: 0 }, title: { display: true, text: 'aantal keer #1' } },
-          y: { stacked: true, grid: { display: false } }
+          y: { stacked: true, grid: { display: false }, ticks: { autoSkip: false, padding: 6 } }
         }
       }
     });
