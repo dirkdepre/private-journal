@@ -344,8 +344,135 @@
         </table></div></div></section>`;
   }
 
+  function viewNummers1() {
+    // Verzamel alle #1-noteringen over alle lijsten
+    const crowns = [];
+    D.lists.forEach(l => {
+      l.entries.filter(e => e.rank === 1).forEach(e => {
+        crowns.push({ l, s: song(e.id) });
+      });
+    });
+
+    const bySong = new Map();
+    const byArtist = new Map();
+    crowns.forEach(({ l, s }) => {
+      const cur = bySong.get(s.id) || { s, total: 0, main: 0, other: 0, lists: [] };
+      cur.total++;
+      if (l.inPoints) cur.main++; else cur.other++;
+      cur.lists.push(l);
+      bySong.set(s.id, cur);
+
+      const ac = byArtist.get(s.a) || { name: s.a, total: 0, songs: new Set() };
+      ac.total++;
+      ac.songs.add(s.id);
+      byArtist.set(s.a, ac);
+    });
+
+    const songLeaders = [...bySong.values()].sort((a, b) => b.total - a.total || b.s.p - a.s.p);
+    const artistLeaders = [...byArtist.values()].sort((a, b) => b.total - a.total || b.songs.size - a.songs.size);
+    const topSong = songLeaders[0];
+    const topArtist = artistLeaders[0];
+
+    const seriesCard = (seriesTitle) => {
+      const idxs = D.series[seriesTitle] || [];
+      // Bereken aaneengesloten reeks #1's chronologisch (oud -> nieuw)
+      let streak = 0, prevSongId = null;
+      const rowsChron = idxs.map(i => {
+        const l = D.lists[i];
+        const w = l.entries.find(e => e.rank === 1);
+        const s = w ? song(w.id) : null;
+        if (s && s.id === prevSongId) streak++; else streak = s ? 1 : 0;
+        prevSongId = s ? s.id : null;
+        return { l, s, streak };
+      }).filter(r => r.s).reverse();
+
+      return `<div class="card card-flush">
+        <div style="padding:16px 18px 6px"><h3>${esc(seriesTitle)}</h3><p class="sec-lead">${rowsChron.length} edities met een #1 (nieuwste bovenaan).</p></div>
+        <div class="table-wrap"><table class="clean">
+          <thead><tr><th>Editie</th><th>Artiest &amp; nummer</th><th class="num">Reeks</th></tr></thead>
+          <tbody>${rowsChron.map(r => `<tr class="click" data-song="${r.s.id}">
+            <td><span class="mono" style="color:var(--ink);font-weight:600">${esc(r.l.edition)}</span></td>
+            <td>${songCell(r.s)}<div class="muted" style="font-size:12.5px">${esc(r.s.a)}</div></td>
+            <td class="num">${r.streak > 1 ? `<span class="badge up">${r.streak}× op rij</span>` : '<span class="badge">#1</span>'}</td>
+          </tr>`).join('')}</tbody>
+        </table></div>
+      </div>`;
+    };
+
+    const specials = D.lists
+      .filter(l => l.series !== 'Epic 100' && l.series !== 'Mighty 100')
+      .sort((a, b) => b.sort - a.sort)
+      .map(l => ({ l, w: l.entries.find(e => e.rank === 1) }))
+      .filter(x => x.w);
+
+    $('view').innerHTML = `
+      <section class="grid-4">
+        ${kpi('Lijsten met #1', Fmt.int(crowns.length), `${D.pointsLists} Epic/Mighty + ${specials.length} specials`, 'accent')}
+        ${kpi('Unieke #1-nummers', Fmt.int(songLeaders.length), `door ${Fmt.int(artistLeaders.length)} artiesten`)}
+        ${kpi('Recordhouder (nummer)', topSong ? esc(topSong.s.s) : '—', topSong ? `${esc(topSong.s.a)} · ${topSong.total}× op #1` : '', 'small')}
+        ${kpi('Recordhouder (artiest)', topArtist ? esc(topArtist.name) : '—', topArtist ? `${topArtist.total}× op #1 (${topArtist.songs.size} nummers)` : '', 'small')}
+      </section>
+
+      <section class="sec card">
+        <h3>Meeste #1-noteringen per nummer</h3>
+        <p class="sec-lead">Epic 100 &amp; Mighty 100 in teal, speciale lijsten in goud.</p>
+        <div class="chart-box tall"><canvas id="c-no1"></canvas></div>
+      </section>
+
+      <section class="sec grid-2">
+        ${seriesCard('Epic 100')}
+        ${seriesCard('Mighty 100')}
+      </section>
+
+      ${specials.length ? `<section class="sec">
+        <div class="sec-head"><div><h2>Speciale lijsten</h2><p class="sec-lead">De #1 van elke thema- en toplijst.</p></div></div>
+        <div class="card card-flush"><div class="table-wrap"><table class="clean">
+          <thead><tr><th>Lijst</th><th>Artiest</th><th>Nummer</th><th class="num">Epic Rank</th></tr></thead>
+          <tbody>${specials.map(({ l, w }) => {
+            const s = song(w.id);
+            return `<tr class="click" data-song="${s.id}"><td><strong>${esc(l.label)}</strong></td><td>${esc(s.a)}</td><td>${songCell(s)}</td><td class="num">${s.p ? '#' + s.r : '—'}</td></tr>`;
+          }).join('')}</tbody>
+        </table></div></div>
+      </section>` : ''}
+
+      <section class="sec">
+        <div class="sec-head"><div><h2>Alle #1-nummers op een rij</h2><p class="sec-lead">Gerangschikt op aantal keer #1, met alle gewonnen edities.</p></div></div>
+        <div class="card card-flush"><div class="table-wrap"><table class="clean">
+          <thead><tr><th class="num">× #1</th><th>Artiest</th><th>Nummer</th><th class="num">Epic Rank</th><th>Gewonnen lijsten</th></tr></thead>
+          <tbody>${songLeaders.map(item => {
+            const sortedLists = [...item.lists].sort((a, b) => a.sort - b.sort);
+            return `<tr class="click" data-song="${item.s.id}">
+              <td class="num"><span class="rank">${item.total}×</span></td>
+              <td>${esc(item.s.a)}</td>
+              <td>${songCell(item.s)}</td>
+              <td class="num">${item.s.p ? '#' + item.s.r : '—'}</td>
+              <td class="notes" style="max-width:360px">${sortedLists.map(l => esc(l.label)).join(' · ')}</td>
+            </tr>`;
+          }).join('')}</tbody>
+        </table></div></div>
+      </section>`;
+
+    Charts.draw('c-no1', {
+      type: 'bar',
+      data: {
+        labels: songLeaders.map(x => `${x.s.s} (${x.s.a})`),
+        datasets: [
+          { label: 'Epic 100 / Mighty 100', data: songLeaders.map(x => x.main), backgroundColor: Charts.C.dirk },
+          { label: 'Speciale lijsten', data: songLeaders.map(x => x.other), backgroundColor: Charts.C.warm }
+        ]
+      },
+      options: {
+        indexAxis: 'y',
+        scales: {
+          x: { stacked: true, beginAtZero: true, ticks: { precision: 0 }, title: { display: true, text: 'aantal keer #1' } },
+          y: { stacked: true, grid: { display: false } }
+        }
+      }
+    });
+  }
+
   /* ---------- router ---------- */
-  const VIEWS = { lijsten: viewLijsten, nummer: viewNummer, ultiem: viewUltiem, artiesten: viewArtiesten, vergelijk: viewVergelijk, evergreens: viewEvergreens };
+  const VIEWS = { lijsten: viewLijsten, nummer: viewNummer, ultiem: viewUltiem, nummers1: viewNummers1, artiesten: viewArtiesten, vergelijk: viewVergelijk, evergreens: viewEvergreens };
   function route() {
     const [name, a, b] = (location.hash.replace(/^#/, '') || 'lijsten').split('/');
     const view = VIEWS[name] ? name : 'lijsten';

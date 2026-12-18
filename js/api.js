@@ -13,17 +13,17 @@
 
   function cacheGet(action) {
     try {
-      const raw = sessionStorage.getItem('pj_c_' + action);
+      const raw = sessionStorage.getItem('pj_c2_' + action);
       if (!raw) return null;
       const { t, d } = JSON.parse(raw);
       return Date.now() - t < CACHE_TTL ? d : null;
     } catch (e) { return null; }
   }
   function cacheSet(action, d) {
-    try { sessionStorage.setItem('pj_c_' + action, JSON.stringify({ t: Date.now(), d })); } catch (e) {}
+    try { sessionStorage.setItem('pj_c2_' + action, JSON.stringify({ t: Date.now(), d })); } catch (e) {}
   }
   function cacheClear() {
-    try { Object.keys(sessionStorage).filter(k => k.startsWith('pj_c_')).forEach(k => sessionStorage.removeItem(k)); } catch (e) {}
+    try { Object.keys(sessionStorage).filter(k => k.startsWith('pj_c')).forEach(k => sessionStorage.removeItem(k)); } catch (e) {}
   }
 
   class Unauthorized extends Error {}
