@@ -301,25 +301,26 @@
     const B = D.lists[argB !== undefined && D.lists[argB] ? Number(argB) : defB];
     const inA = new Map(A.entries.map(e => [e.id, e.rank])), inB = new Map(B.entries.map(e => [e.id, e.rank]));
     const common = [...inB.keys()].filter(id => inA.has(id)).map(id => ({ s: song(id), a: inA.get(id), b: inB.get(id), d: inA.get(id) - inB.get(id) }));
-    const risers = [...common].filter(c => c.d > 0).sort((x, y) => y.d - x.d).slice(0, 10);
-    const fallers = [...common].filter(c => c.d < 0).sort((x, y) => x.d - y.d).slice(0, 10);
+    const risers = [...common].filter(c => c.d > 0).sort((x, y) => y.d - x.d);
+    const fallers = [...common].filter(c => c.d < 0).sort((x, y) => x.d - y.d);
+    const sameCount = common.filter(c => c.d === 0).length;
     const onlyB = B.entries.filter(e => !inA.has(e.id)), onlyA = A.entries.filter(e => !inB.has(e.id));
-    const tbl = (title, lead, rows, head) => `<div class="card card-flush"><div style="padding:16px 18px 6px"><h3>${title}</h3><p class="sec-lead">${lead}</p></div><div class="table-wrap" style="max-height:420px;overflow-y:auto"><table class="clean"><thead><tr>${head}</tr></thead><tbody>${rows || '<tr><td colspan="4" class="empty">Geen</td></tr>'}</tbody></table></div></div>`;
+    const tbl = (title, count, badgeCls, lead, rows, head) => `<div class="card card-flush"><div style="padding:16px 18px 6px"><h3 style="display:flex;align-items:center;gap:8px">${title} <span class="badge ${badgeCls}">${Fmt.int(count)}</span></h3><p class="sec-lead">${lead}</p></div><div class="table-wrap" style="max-height:420px;overflow-y:auto"><table class="clean"><thead><tr>${head}</tr></thead><tbody>${rows || '<tr><td colspan="4" class="empty">Geen</td></tr>'}</tbody></table></div></div>`;
     $('view').innerHTML = `
       <div class="toolbar"><div class="filters"><span class="mono">Lijst A</span>${listSelect('sel-a', A.idx)}<span class="mono">Lijst B</span>${listSelect('sel-b', B.idx)}</div></div>
       <section class="sec grid-4">
-        ${kpi('Gemeenschappelijk', Fmt.int(common.length), 'in beide lijsten', 'accent')}
+        ${kpi('Gemeenschappelijk', Fmt.int(common.length), `${risers.length}↑ · ${fallers.length}↓ · ${sameCount}=`, 'accent')}
         ${kpi('Alleen in B', Fmt.int(onlyB.length))}
         ${kpi('Alleen in A', Fmt.int(onlyA.length))}
         ${kpi('Grootste stijger', risers[0] ? '↑ ' + risers[0].d : '—', risers[0] ? esc(risers[0].s.s) : '')}
       </section>
       <section class="sec grid-2">
-        ${tbl('Stijgers', 'Beter geplaatst in B dan in A.', risers.map(c => `<tr class="click" data-song="${c.s.id}"><td>${esc(c.s.s)}<div class="muted">${esc(c.s.a)}</div></td><td class="num">${c.a} → ${c.b}</td><td class="num"><span class="badge up">↑ ${c.d}</span></td></tr>`).join(''), '<th>Nummer</th><th class="num">A → B</th><th class="num">Δ</th>')}
-        ${tbl('Dalers', 'Slechter geplaatst in B dan in A.', fallers.map(c => `<tr class="click" data-song="${c.s.id}"><td>${esc(c.s.s)}<div class="muted">${esc(c.s.a)}</div></td><td class="num">${c.a} → ${c.b}</td><td class="num"><span class="badge down">↓ ${-c.d}</span></td></tr>`).join(''), '<th>Nummer</th><th class="num">A → B</th><th class="num">Δ</th>')}
+        ${tbl('Stijgers', risers.length, 'up', 'Beter geplaatst in B dan in A.', risers.map(c => `<tr class="click" data-song="${c.s.id}"><td>${esc(c.s.s)}<div class="muted">${esc(c.s.a)}</div></td><td class="num">${c.a} → ${c.b}</td><td class="num"><span class="badge up">↑ ${c.d}</span></td></tr>`).join(''), '<th>Nummer</th><th class="num">A → B</th><th class="num">Δ</th>')}
+        ${tbl('Dalers', fallers.length, 'down', 'Slechter geplaatst in B dan in A.', fallers.map(c => `<tr class="click" data-song="${c.s.id}"><td>${esc(c.s.s)}<div class="muted">${esc(c.s.a)}</div></td><td class="num">${c.a} → ${c.b}</td><td class="num"><span class="badge down">↓ ${-c.d}</span></td></tr>`).join(''), '<th>Nummer</th><th class="num">A → B</th><th class="num">Δ</th>')}
       </section>
       <section class="sec grid-2">
-        ${tbl('Nieuw in B', esc(B.label), onlyB.map(e => `<tr class="click" data-song="${e.id}"><td class="num">${e.rank}</td><td>${esc(song(e.id).s)}<div class="muted">${esc(song(e.id).a)}</div></td></tr>`).join(''), '<th class="num">#</th><th>Nummer</th>')}
-        ${tbl('Weg uit A', esc(A.label), onlyA.map(e => `<tr class="click" data-song="${e.id}"><td class="num">${e.rank}</td><td>${esc(song(e.id).s)}<div class="muted">${esc(song(e.id).a)}</div></td></tr>`).join(''), '<th class="num">#</th><th>Nummer</th>')}
+        ${tbl('Nieuw in B', onlyB.length, 'new', esc(B.label), onlyB.map(e => `<tr class="click" data-song="${e.id}"><td class="num">${e.rank}</td><td>${esc(song(e.id).s)}<div class="muted">${esc(song(e.id).a)}</div></td></tr>`).join(''), '<th class="num">#</th><th>Nummer</th>')}
+        ${tbl('Weg uit A', onlyA.length, '', esc(A.label), onlyA.map(e => `<tr class="click" data-song="${e.id}"><td class="num">${e.rank}</td><td>${esc(song(e.id).s)}<div class="muted">${esc(song(e.id).a)}</div></td></tr>`).join(''), '<th class="num">#</th><th>Nummer</th>')}
       </section>`;
     $('sel-a').onchange = e => { location.hash = `vergelijk/${e.target.value}/${B.idx}`; };
     $('sel-b').onchange = e => { location.hash = `vergelijk/${A.idx}/${e.target.value}`; };
