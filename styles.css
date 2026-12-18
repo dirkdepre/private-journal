@@ -175,3 +175,13 @@ tr:last-child td { border-bottom: none; }
 .row-2 { display: flex; gap: 8px; }
 .modal-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16px; }
 .btn-ghost { background: transparent; color: var(--muted); border: 1px solid var(--border); padding: 8px 14px; border-radius: 8px; cursor: pointer; }
+
+.chart-card { padding: 18px 20px; margin-bottom: 22px; }
+.chart-title { font-family: "JetBrains Mono", monospace; font-size: 11px; text-transform: uppercase; letter-spacing: 0.1em; color: var(--soft); margin-bottom: 14px; }
+.chart-bars { display: flex; align-items: flex-end; gap: 10px; height: 150px; padding-top: 18px; }
+.chart-col { flex: 1; display: flex; flex-direction: column; align-items: center; height: 100%; justify-content: flex-end; min-width: 28px; }
+.chart-bar { width: 100%; max-width: 38px; background: var(--dirk); border-radius: 6px 6px 0 0; transition: height 0.2s ease; }
+.chart-val { font-family: "JetBrains Mono", monospace; font-size: 10px; color: var(--muted); margin-bottom: 4px; }
+.chart-lbl { font-family: "JetBrains Mono", monospace; font-size: 11px; color: var(--soft); margin-top: 6px; }
+.filters { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+select.filter-select { background: var(--surface); border: 1px solid var(--border); color: var(--ink); padding: 9px 12px; border-radius: 8px; font-size: 13.5px; }

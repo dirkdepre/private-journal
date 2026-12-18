@@ -14,38 +14,59 @@
     <header>
       <div>
         <div class="eyebrow">dirkdepre.net · Private Journal</div>
-        <h1>🎵 Music Lijstjes</h1>
+        <h1>🎵 Epic 100 — Music</h1>
       </div>
     </header>
-    <div class="subtabs" id="music-tabs"></div>
+    <div class="toolbar">
+      <div class="filters">
+        <input class="search" id="q" type="text" placeholder="Zoek op artiest of nummer..." oninput="renderEpic()" />
+        <select class="filter-select" id="f-list" onchange="renderEpic()"><option value="">Alle lijsten / jaargangen</option></select>
+      </div>
+    </div>
     <div class="card">
       <table>
         <thead id="music-head"></thead>
-        <tbody id="music-body"><tr><td>Laden uit Music Google Sheet...</td></tr></tbody>
+        <tbody id="music-body"><tr><td>Laden uit Epic 100...</td></tr></tbody>
       </table>
     </div>
   </div>
   <script src="app.js"></script>
   <script>
-    let musicCache = {};
-    function renderMusic(name, btn) {
-      document.querySelectorAll('.subtab').forEach(b => b.classList.remove('active'));
-      if (btn) btn.classList.add('active');
-      const rows = musicCache[name] || [];
+    let epicHeaders = [];
+    let epicRows = [];
+
+    function renderEpic() {
+      const q = document.getElementById('q').value.toLowerCase();
+      const sel = document.getElementById('f-list').value;
+      const filtered = epicRows.filter(r => {
+        if (sel && !r.includes(sel)) return false;
+        if (q && !r.join(' ').toLowerCase().includes(q)) return false;
+        return true;
+      });
+      document.getElementById('music-body').innerHTML = filtered.slice(0, 200).map(r =>
+        '<tr>' + r.map(c => `<td>${c}</td>`).join('') + '</tr>'
+      ).join('') || '<tr><td colspan="10">Geen nummers gevonden.</td></tr>';
+    }
+
+    (async () => {
+      const data = await fetchJson('music') || {};
+      const rows = data['Epic 100'] || [];
       if (!rows.length) {
-        document.getElementById('music-head').innerHTML = '';
-        document.getElementById('music-body').innerHTML = '<tr><td>Geen rijen in ' + name + '</td></tr>';
+        document.getElementById('music-body').innerHTML = '<tr><td>Tabblad Epic 100 is leeg.</td></tr>';
         return;
       }
-      document.getElementById('music-head').innerHTML = '<tr>' + rows[0].map(h => `<th>${h}</th>`).join('') + '</tr>';
-      document.getElementById('music-body').innerHTML = rows.slice(1, 151).map(r => '<tr>' + r.map(c => `<td>${c}</td>`).join('') + '</tr>').join('');
-    }
-    (async () => {
-      musicCache = await fetchJson('music') || {};
-      const names = Object.keys(musicCache);
-      const tabsEl = document.getElementById('music-tabs');
-      tabsEl.innerHTML = names.map((n, i) => `<button class="subtab ${i===0?'active':''}" onclick="renderMusic('${n}', this)">${n}</button>`).join('');
-      if (names.length) renderMusic(names[0], tabsEl.firstChild);
+      epicHeaders = rows[0];
+      epicRows = rows.slice(1);
+      document.getElementById('music-head').innerHTML = '<tr>' + epicHeaders.map(h => `<th>${h}</th>`).join('') + '</tr>';
+
+      const listColIdx = epicHeaders.findIndex(h => /lijst|jaar|list|year/i.test(h));
+      if (listColIdx >= 0) {
+        const vals = [...new Set(epicRows.map(r => r[listColIdx]).filter(Boolean))].sort();
+        document.getElementById('f-list').innerHTML = '<option value="">Alle lijsten</option>' + vals.map(v => `<option value="${v}">${v}</option>`).join('');
+      } else {
+        document.getElementById('f-list').style.display = 'none';
+      }
+      renderEpic();
     })();
   </script>
 </body>

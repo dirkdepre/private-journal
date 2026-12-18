@@ -18,26 +18,57 @@
       </div>
     </header>
     <div class="kpis">
-      <div class="kpi"><div class="kpi-label">Roeisessies</div><div class="kpi-val accent" id="kpi-count">—</div></div>
-      <div class="kpi"><div class="kpi-label">Totaal Afstand</div><div class="kpi-val" id="kpi-dist">—</div></div>
+      <div class="kpi"><div class="kpi-label">Totaal Afstand</div><div class="kpi-val accent" id="kpi-dist">—</div></div>
+      <div class="kpi"><div class="kpi-label">Roeisessies</div><div class="kpi-val" id="kpi-count">—</div></div>
+      <div class="kpi"><div class="kpi-label">Roeitijd</div><div class="kpi-val" id="kpi-hours">—</div></div>
+      <div class="kpi"><div class="kpi-label">Gem. Split</div><div class="kpi-val" id="kpi-split">—</div></div>
+    </div>
+    <div class="card chart-card">
+      <div class="chart-title">Roei-effort per jaar (km)</div>
+      <div id="rowing-chart"></div>
+    </div>
+    <div class="toolbar">
+      <div class="filters">
+        <input class="search" id="q" type="text" placeholder="Zoek op datum of notitie..." oninput="render()" />
+        <select class="filter-select" id="f-year" onchange="render()"><option value="">Alle jaren</option></select>
+      </div>
     </div>
     <div class="card">
       <table>
-        <thead><tr><th>Datum</th><th>Afstand (m)</th><th>Duur (min)</th><th>Split /500m</th><th>Watts</th></tr></thead>
+        <thead><tr><th>Datum</th><th>Afstand (km)</th><th>Duur (mm:ss)</th><th>Split /500m</th><th>Watts</th></tr></thead>
         <tbody id="rowing-body"><tr><td colspan="5">Laden uit Google Sheets...</td></tr></tbody>
       </table>
     </div>
   </div>
   <script src="app.js"></script>
   <script>
+    let allRowing = [];
+    function render() {
+      const q = document.getElementById('q').value.toLowerCase();
+      const yr = document.getElementById('f-year').value;
+      const filtered = allRowing.filter(r => {
+        if (yr && !(r.date || '').startsWith(yr)) return false;
+        if (q && !`${r.date} ${r.split500m} ${r.watts}`.toLowerCase().includes(q)) return false;
+        return true;
+      });
+      document.getElementById('rowing-body').innerHTML = filtered.slice(0, 150).map(r =>
+        `<tr><td>${r.date || ''}</td><td>${formatKm(r.distanceM, true)}</td><td>${formatMmSs(r.durationMinutes)}</td><td>${r.split500m || ''}</td><td>${r.watts || ''}</td></tr>`
+      ).join('') || '<tr><td colspan="5">Geen roeisessies gevonden.</td></tr>';
+    }
     (async () => {
       const res = await fetchJson('runs');
       const rs = res.rowingStats || {};
+      allRowing = res.rowing || [];
+      document.getElementById('kpi-dist').textContent = ((rs.totalDistanceM || 0) / 1000).toFixed(1).replace('.', ',') + ' km';
       document.getElementById('kpi-count').textContent = rs.totalSessions || 0;
-      document.getElementById('kpi-dist').textContent = (rs.totalDistanceM || 0) + ' m';
-      document.getElementById('rowing-body').innerHTML = (res.rowing || []).slice(0, 150).map(r =>
-        `<tr><td>${r.date || ''}</td><td>${r.distanceM || ''} m</td><td>${r.durationMinutes || ''}</td><td>${r.split500m || ''}</td><td>${r.watts || ''}</td></tr>`
-      ).join('') || '<tr><td colspan="5">Geen roeisessies gevonden.</td></tr>';
+      document.getElementById('kpi-hours').textContent = ((rs.totalDurationMinutes || 0) / 60).toFixed(1).replace('.', ',') + ' uur';
+      document.getElementById('kpi-split').textContent = (rs.avgSplit500m || '—') + ' /500m';
+
+      const years = [...new Set(allRowing.map(r => (r.date || '').slice(0, 4)).filter(Boolean))].sort().reverse();
+      document.getElementById('f-year').innerHTML = '<option value="">Alle jaren</option>' + years.map(y => `<option value="${y}">${y}</option>`).join('');
+
+      renderYearlyChart('rowing-chart', allRowing, r => (r.date || '').slice(0, 4), r => (parseFloat(String(r.distanceM || 0).replace(',', '.')) || 0) / 1000);
+      render();
     })();
   </script>
 </body>

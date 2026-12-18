@@ -23,13 +23,21 @@
       <div class="kpi"><div class="kpi-label">Looptijd</div><div class="kpi-val" id="kpi-hours">—</div></div>
       <div class="kpi"><div class="kpi-label">Gem. Tempo</div><div class="kpi-val" id="kpi-pace">—</div></div>
     </div>
+    <div class="card chart-card">
+      <div class="chart-title">Loopeffort per jaar (km)</div>
+      <div id="runs-chart"></div>
+    </div>
     <div class="toolbar">
-      <input class="search" type="text" placeholder="Zoek op datum, account of notitie..." oninput="filterTable('runs-body', this.value)" />
+      <div class="filters">
+        <input class="search" id="q" type="text" placeholder="Zoek op datum, account of notitie..." oninput="render()" />
+        <select class="filter-select" id="f-year" onchange="render()"><option value="">Alle jaren</option></select>
+        <select class="filter-select" id="f-acc" onchange="render()"><option value="">Alle accounts</option></select>
+      </div>
       <button class="btn-primary" onclick="document.getElementById('modal').classList.add('open')">+ Nieuwe Loopsessie</button>
     </div>
     <div class="card">
       <table>
-        <thead><tr><th>Datum</th><th>Account</th><th>Afstand</th><th>Duur</th><th>Tempo</th><th>Notitie</th></tr></thead>
+        <thead><tr><th>Datum</th><th>Account</th><th>Afstand</th><th>Duur (mm:ss)</th><th>Tempo</th><th>Notitie</th></tr></thead>
         <tbody id="runs-body"><tr><td colspan="6">Laden uit Google Sheets...</td></tr></tbody>
       </table>
     </div>
@@ -58,18 +66,42 @@
 
   <script src="app.js"></script>
   <script>
+    let allRuns = [];
     document.getElementById('m-date').valueAsDate = new Date();
+
+    function render() {
+      const q = document.getElementById('q').value.toLowerCase();
+      const yr = document.getElementById('f-year').value;
+      const acc = document.getElementById('f-acc').value;
+      const filtered = allRuns.filter(r => {
+        if (yr && !(r.date || '').startsWith(yr)) return false;
+        if (acc && r.sourceAccount !== acc) return false;
+        if (q && !`${r.date} ${r.sourceAccount} ${r.notes}`.toLowerCase().includes(q)) return false;
+        return true;
+      });
+      document.getElementById('runs-body').innerHTML = filtered.slice(0, 150).map(r =>
+        `<tr><td>${r.date || ''}</td><td><span class="badge">${r.sourceAccount || ''}</span></td><td>${formatKm(r.distanceKm)}</td><td>${formatMmSs(r.durationMinutes)}</td><td>${r.paceAvg || ''}</td><td>${r.notes || ''}</td></tr>`
+      ).join('') || '<tr><td colspan="6">Geen runs gevonden.</td></tr>';
+    }
+
     async function loadRuns() {
       const res = await fetchJson('runs');
       const s = res.stats || {};
+      allRuns = res.runs || [];
       document.getElementById('kpi-dist').textContent = (s.totalDistance || 0).toFixed(1).replace('.', ',') + ' km';
       document.getElementById('kpi-runs').textContent = s.totalRuns || 0;
       document.getElementById('kpi-hours').textContent = ((s.totalDurationMinutes || 0) / 60).toFixed(1).replace('.', ',') + ' uur';
       document.getElementById('kpi-pace').textContent = (s.avgPace || '—') + ' /km';
-      document.getElementById('runs-body').innerHTML = (res.runs || []).slice(0, 150).map(r =>
-        `<tr><td>${r.date || ''}</td><td><span class="badge">${r.sourceAccount || ''}</span></td><td>${r.distanceKm || ''} km</td><td>${r.durationMinutes || ''} min</td><td>${r.paceAvg || ''}</td><td>${r.notes || ''}</td></tr>`
-      ).join('') || '<tr><td colspan="6">Geen runs gevonden.</td></tr>';
+
+      const years = [...new Set(allRuns.map(r => (r.date || '').slice(0, 4)).filter(Boolean))].sort().reverse();
+      document.getElementById('f-year').innerHTML = '<option value="">Alle jaren</option>' + years.map(y => `<option value="${y}">${y}</option>`).join('');
+      const accs = [...new Set(allRuns.map(r => r.sourceAccount).filter(Boolean))].sort();
+      document.getElementById('f-acc').innerHTML = '<option value="">Alle accounts</option>' + accs.map(a => `<option value="${a}">${a}</option>`).join('');
+
+      renderYearlyChart('runs-chart', allRuns, r => (r.date || '').slice(0, 4), r => parseFloat(String(r.distanceKm || 0).replace(',', '.')) || 0);
+      render();
     }
+
     async function saveRun() {
       const dist = parseFloat(document.getElementById('m-dist').value) || 0;
       const min = parseInt(document.getElementById('m-min').value, 10) || 0;
