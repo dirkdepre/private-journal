@@ -17,54 +17,84 @@
         <h1>🎵 Epic 100 — Music</h1>
       </div>
     </header>
+    <div class="kpis">
+      <div class="kpi"><div class="kpi-label">Aantal nummers</div><div class="kpi-val accent" id="kpi-count">—</div></div>
+      <div class="kpi"><div class="kpi-label">Unieke artiesten</div><div class="kpi-val" id="kpi-artists">—</div></div>
+      <div class="kpi"><div class="kpi-label">#1 Epic 100</div><div class="kpi-val" id="kpi-top1" style="font-size:18px;line-height:1.3;">—</div></div>
+      <div class="kpi"><div class="kpi-label">Max Epic Points</div><div class="kpi-val" id="kpi-maxpts">—</div></div>
+    </div>
     <div class="toolbar">
       <div class="filters">
-        <input class="search" id="q" type="text" placeholder="Zoek op artiest of nummer..." oninput="renderEpic()" />
-        <select class="filter-select" id="f-list" onchange="renderEpic()"><option value="">Alle lijsten / jaargangen</option></select>
+        <input class="search" id="q" type="text" placeholder="Zoek op artiest, nummer of album..." oninput="renderEpic()" />
+        <select class="filter-select" id="f-scope" onchange="renderEpic()">
+          <option value="top100">Top 100</option>
+          <option value="all">Alle nummers</option>
+        </select>
+        <select class="filter-select" id="f-artist" onchange="renderEpic()">
+          <option value="">Alle artiesten</option>
+        </select>
       </div>
     </div>
     <div class="card">
       <table>
-        <thead id="music-head"></thead>
-        <tbody id="music-body"><tr><td>Laden uit Epic 100...</td></tr></tbody>
+        <thead>
+          <tr><th>Rank</th><th>Artiest</th><th>Nummer</th><th>Album</th><th>Count In</th><th>Epic Points</th></tr>
+        </thead>
+        <tbody id="music-body"><tr><td colspan="6">Laden uit Epic 100...</td></tr></tbody>
       </table>
     </div>
   </div>
   <script src="app.js"></script>
   <script>
-    let epicHeaders = [];
-    let epicRows = [];
+    let epicItems = [];
 
     function renderEpic() {
       const q = document.getElementById('q').value.toLowerCase();
-      const sel = document.getElementById('f-list').value;
-      const filtered = epicRows.filter(r => {
-        if (sel && !r.includes(sel)) return false;
-        if (q && !r.join(' ').toLowerCase().includes(q)) return false;
+      const scope = document.getElementById('f-scope').value;
+      const artist = document.getElementById('f-artist').value;
+      const filtered = epicItems.filter(item => {
+        if (scope === 'top100' && (item.rank <= 0 || item.rank > 100)) return false;
+        if (artist && item.artist !== artist) return false;
+        if (q && !`${item.artist} ${item.song} ${item.album}`.toLowerCase().includes(q)) return false;
         return true;
       });
-      document.getElementById('music-body').innerHTML = filtered.slice(0, 200).map(r =>
-        '<tr>' + r.map(c => `<td>${c}</td>`).join('') + '</tr>'
-      ).join('') || '<tr><td colspan="10">Geen nummers gevonden.</td></tr>';
+      document.getElementById('music-body').innerHTML = filtered.slice(0, 250).map(item =>
+        `<tr><td><span class="badge">#${item.rank || '—'}</span></td><td><strong>${item.artist}</strong></td><td>${item.song}</td><td>${item.album}</td><td>${item.countIn}</td><td>${item.points}</td></tr>`
+      ).join('') || '<tr><td colspan="6">Geen nummers gevonden.</td></tr>';
     }
 
     (async () => {
       const data = await fetchJson('music') || {};
-      const rows = data['Epic 100'] || [];
-      if (!rows.length) {
-        document.getElementById('music-body').innerHTML = '<tr><td>Tabblad Epic 100 is leeg.</td></tr>';
+      const raw = data['Epic 100'] || [];
+      const headerIdx = raw.findIndex(r => r.some(c => String(c).trim().toLowerCase() === 'artist'));
+      if (headerIdx < 0) {
+        document.getElementById('music-body').innerHTML = '<tr><td colspan="6">Geen data gevonden in Epic 100.</td></tr>';
         return;
       }
-      epicHeaders = rows[0];
-      epicRows = rows.slice(1);
-      document.getElementById('music-head').innerHTML = '<tr>' + epicHeaders.map(h => `<th>${h}</th>`).join('') + '</tr>';
+      const headers = raw[headerIdx].map(h => String(h).trim().toLowerCase());
+      const idx = name => headers.findIndex(h => h.includes(name));
+      const iArtist = idx('artist'), iSong = idx('song'), iAlbum = idx('album'), iCount = idx('count in'), iPts = idx('epic points'), iRank = idx('epic rank');
 
-      const listColIdx = epicHeaders.findIndex(h => /lijst|jaar|list|year/i.test(h));
-      if (listColIdx >= 0) {
-        const vals = [...new Set(epicRows.map(r => r[listColIdx]).filter(Boolean))].sort();
-        document.getElementById('f-list').innerHTML = '<option value="">Alle lijsten</option>' + vals.map(v => `<option value="${v}">${v}</option>`).join('');
-      } else {
-        document.getElementById('f-list').style.display = 'none';
+      epicItems = raw.slice(headerIdx + 1)
+        .filter(r => r[iArtist] && r[iSong])
+        .map(r => ({
+          artist: String(r[iArtist] || '').trim(),
+          song: String(r[iSong] || '').trim(),
+          album: String(r[iAlbum] || '').trim(),
+          countIn: String(r[iCount] || '').trim(),
+          points: parseInt(r[iPts], 10) || 0,
+          rank: parseInt(r[iRank], 10) || 9999
+        }))
+        .sort((a, b) => a.rank - b.rank);
+
+      const artists = [...new Set(epicItems.map(i => i.artist))].sort();
+      document.getElementById('f-artist').innerHTML = '<option value="">Alle artiesten</option>' + artists.map(a => `<option value="${a}">${a}</option>`).join('');
+
+      document.getElementById('kpi-count').textContent = epicItems.length;
+      document.getElementById('kpi-artists').textContent = artists.length;
+      if (epicItems.length) {
+        document.getElementById('kpi-top1').textContent = `${epicItems[0].artist} — ${epicItems[0].song}`;
+        document.getElementById('kpi-maxpts').textContent = Math.max(...epicItems.map(i => i.points));
       }
       renderEpic();
     })();
