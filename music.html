@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="nl-BE">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Music · Private Journal · dirkdepre.net</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <div class="eyebrow">dirkdepre.net · Private Journal</div>
+        <h1>🎵 Music Lijstjes</h1>
+      </div>
+    </header>
+    <div class="subtabs" id="music-tabs"></div>
+    <div class="card">
+      <table>
+        <thead id="music-head"></thead>
+        <tbody id="music-body"><tr><td>Laden uit Music Google Sheet...</td></tr></tbody>
+      </table>
+    </div>
+  </div>
+  <script src="app.js"></script>
+  <script>
+    let musicCache = {};
+    function renderMusic(name, btn) {
+      document.querySelectorAll('.subtab').forEach(b => b.classList.remove('active'));
+      if (btn) btn.classList.add('active');
+      const rows = musicCache[name] || [];
+      if (!rows.length) {
+        document.getElementById('music-head').innerHTML = '';
+        document.getElementById('music-body').innerHTML = '<tr><td>Geen rijen in ' + name + '</td></tr>';
+        return;
+      }
+      document.getElementById('music-head').innerHTML = '<tr>' + rows[0].map(h => `<th>${h}</th>`).join('') + '</tr>';
+      document.getElementById('music-body').innerHTML = rows.slice(1, 151).map(r => '<tr>' + r.map(c => `<td>${c}</td>`).join('') + '</tr>').join('');
+    }
+    (async () => {
+      musicCache = await fetchJson('music') || {};
+      const names = Object.keys(musicCache);
+      const tabsEl = document.getElementById('music-tabs');
+      tabsEl.innerHTML = names.map((n, i) => `<button class="subtab ${i===0?'active':''}" onclick="renderMusic('${n}', this)">${n}</button>`).join('');
+      if (names.length) renderMusic(names[0], tabsEl.firstChild);
+    })();
+  </script>
+</body>
+</html>

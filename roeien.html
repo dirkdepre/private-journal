@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="nl-BE">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Roeien · Private Journal · dirkdepre.net</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <div class="eyebrow">dirkdepre.net · Private Journal</div>
+        <h1>🚣 Roeien — Rowing Journal</h1>
+      </div>
+    </header>
+    <div class="kpis">
+      <div class="kpi"><div class="kpi-label">Roeisessies</div><div class="kpi-val accent" id="kpi-count">—</div></div>
+      <div class="kpi"><div class="kpi-label">Totaal Afstand</div><div class="kpi-val" id="kpi-dist">—</div></div>
+    </div>
+    <div class="card">
+      <table>
+        <thead><tr><th>Datum</th><th>Afstand (m)</th><th>Duur (min)</th><th>Split /500m</th><th>Watts</th></tr></thead>
+        <tbody id="rowing-body"><tr><td colspan="5">Laden uit Google Sheets...</td></tr></tbody>
+      </table>
+    </div>
+  </div>
+  <script src="app.js"></script>
+  <script>
+    (async () => {
+      const res = await fetchJson('runs');
+      const rs = res.rowingStats || {};
+      document.getElementById('kpi-count').textContent = rs.totalSessions || 0;
+      document.getElementById('kpi-dist').textContent = (rs.totalDistanceM || 0) + ' m';
+      document.getElementById('rowing-body').innerHTML = (res.rowing || []).slice(0, 150).map(r =>
+        `<tr><td>${r.date || ''}</td><td>${r.distanceM || ''} m</td><td>${r.durationMinutes || ''}</td><td>${r.split500m || ''}</td><td>${r.watts || ''}</td></tr>`
+      ).join('') || '<tr><td colspan="5">Geen roeisessies gevonden.</td></tr>';
+    })();
+  </script>
+</body>
+</html>
