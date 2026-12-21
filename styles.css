@@ -484,16 +484,149 @@ td.muted, .muted { color: var(--soft); }
   .alc-grid { grid-template-columns: 1fr; }
 }
 
-/* Print (A4 recipe sheet) */
+/* ---------- 1-Page A4 Keuken-fiche (PDF / Print) ---------- */
+.print-sheet { display: none; }
+.print-sheet.measuring {
+  display: block; position: fixed; left: -9999px; top: 0;
+  width: 192mm; visibility: hidden; pointer-events: none; background: #fff;
+}
+
+.ps-wrap {
+  font-family: "Plus Jakarta Sans", -apple-system, sans-serif;
+  color: #191816; background: #fff; font-size: 8.2pt; line-height: 1.32;
+}
+.ps-header {
+  display: flex; justify-content: space-between; align-items: flex-start; gap: 12pt;
+  padding-bottom: 8pt; margin-bottom: 9pt; border-bottom: 1.5pt solid #D4B062;
+}
+.ps-head-text { flex: 1; min-width: 0; }
+.ps-eyebrow {
+  font-family: "JetBrains Mono", monospace; font-size: 6.5pt; letter-spacing: 0.1em;
+  text-transform: uppercase; color: #245B63; margin: 0 0 3pt;
+}
+.ps-badges { display: flex; flex-wrap: wrap; gap: 4pt; margin-bottom: 4pt; }
+.ps-badge {
+  font-family: "JetBrains Mono", monospace; font-size: 6.2pt; font-weight: 600;
+  letter-spacing: 0.05em; text-transform: uppercase; padding: 1.5pt 6pt; border-radius: 999px;
+  background: #EFECE6; color: #191816; border: 0.5pt solid #E4DFD6;
+}
+.ps-badge.star { background: #F8F1DF; color: #7A5C17; border-color: #E6D2A2; }
+.ps-badge.teal { background: #E8F0F1; color: #245B63; border-color: #C8DADC; }
+.ps-title {
+  font-family: "Fraunces", Georgia, serif; font-size: 18pt; line-height: 1.08;
+  font-weight: 600; letter-spacing: -0.02em; margin: 0 0 4pt; color: #191816;
+}
+.ps-summary { margin: 0 0 5pt; font-size: 8pt; color: #5A554E; line-height: 1.32; }
+.ps-meta {
+  display: flex; flex-wrap: wrap; gap: 2pt 12pt; font-size: 7.4pt; color: #5A554E;
+}
+.ps-meta strong { color: #191816; font-weight: 600; }
+
+.ps-thumbs { display: flex; gap: 6pt; flex-shrink: 0; align-items: flex-start; }
+.ps-thumb { margin: 0; width: 34mm; text-align: center; }
+.ps-thumb img {
+  display: block; width: 34mm; height: 34mm; object-fit: cover;
+  border-radius: 5pt; border: 0.6pt solid #E4DFD6; background: #FAF8F5;
+}
+.ps-thumb figcaption {
+  font-family: "JetBrains Mono", monospace; font-size: 5.8pt; letter-spacing: 0.08em;
+  text-transform: uppercase; color: #7E776E; margin-top: 2pt;
+}
+
+.ps-grid {
+  display: grid; grid-template-columns: 34% minmax(0, 1fr); gap: 11pt; align-items: start;
+}
+.ps-col-side {
+  background: #FAF8F5; border: 0.6pt solid #E4DFD6; border-radius: 6pt; padding: 8pt 9pt;
+}
+.ps-col-main { min-width: 0; }
+.ps-sec { margin-bottom: 8pt; }
+.ps-sec:last-child { margin-bottom: 0; }
+.ps-sec-title {
+  font-family: "Fraunces", Georgia, serif; font-size: 10pt; font-weight: 600;
+  color: #191816; margin: 0 0 5pt; padding-bottom: 2.5pt; border-bottom: 0.6pt solid #E4DFD6;
+}
+.ps-group { margin-bottom: 5pt; }
+.ps-group:last-child { margin-bottom: 0; }
+.ps-group-label {
+  font-family: "JetBrains Mono", monospace; font-size: 6pt; font-weight: 600;
+  letter-spacing: 0.08em; text-transform: uppercase; color: #245B63; margin: 0 0 2pt;
+}
+.ps-ing-list { list-style: none; margin: 0; padding: 0; }
+.ps-ing-list li {
+  display: flex; align-items: flex-start; gap: 4pt; font-size: 7.4pt; line-height: 1.28; margin-bottom: 1.8pt;
+}
+.ps-box {
+  flex: 0 0 6.5pt; width: 6.5pt; height: 6.5pt; border: 0.6pt solid #7E776E;
+  border-radius: 1.2pt; margin-top: 1.4pt; background: #fff;
+}
+.ps-mep-list { list-style: none; margin: 0; padding: 0; }
+.ps-mep-list li { font-size: 7pt; line-height: 1.28; margin-bottom: 4pt; color: #5A554E; }
+.ps-mep-list li:last-child { margin-bottom: 0; }
+.ps-mep-head { display: flex; flex-wrap: wrap; align-items: center; gap: 3pt; margin-bottom: 0.8pt; }
+.ps-mep-head strong { color: #191816; font-size: 7.2pt; }
+.ps-mep-tag {
+  font-family: "JetBrains Mono", monospace; font-size: 5.6pt; font-weight: 600;
+  padding: 0.5pt 4pt; border-radius: 999px; background: #E8F0F1; color: #245B63;
+}
+
+.ps-step-block { margin-bottom: 6pt; }
+.ps-step-block:last-child { margin-bottom: 0; }
+.ps-step-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 6pt; margin-bottom: 2.5pt;
+}
+.ps-step-head-left { display: flex; align-items: center; gap: 4.5pt; min-width: 0; }
+.ps-step-letter {
+  width: 12pt; height: 12pt; border-radius: 3pt; background: #191816; color: #F7F6F3;
+  font-family: "Fraunces", Georgia, serif; font-size: 7pt; font-weight: 600;
+  display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+}
+.ps-step-letter.plate { background: #D4B062; color: #191816; }
+.ps-step-title { font-family: "Fraunces", Georgia, serif; font-size: 8.6pt; font-weight: 600; margin: 0; color: #191816; }
+.ps-step-tag {
+  font-family: "JetBrains Mono", monospace; font-size: 5.6pt; font-weight: 600;
+  padding: 0.5pt 4pt; border-radius: 999px; background: #EFECE6; color: #5A554E; white-space: nowrap;
+}
+.ps-steps { margin: 0; padding-left: 12pt; font-size: 7.4pt; line-height: 1.28; }
+.ps-steps li { margin-bottom: 1.4pt; }
+.ps-result {
+  margin: 2pt 0 0 12pt; padding: 1.5pt 5pt; border-left: 2pt solid #D4B062;
+  background: #FAF8F5; font-size: 6.9pt; font-style: italic; color: #5A554E;
+}
+.ps-result strong { color: #191816; font-style: normal; }
+
+.ps-tips {
+  margin-top: 7pt; padding-top: 6pt; border-top: 0.6pt solid #E4DFD6;
+}
+.ps-tip-grid { display: flex; flex-direction: column; gap: 3pt; }
+.ps-tip {
+  background: #FAF8F5; border-left: 2pt solid #245B63; border-radius: 2pt;
+  padding: 3pt 6pt; font-size: 7.1pt; line-height: 1.28; color: #5A554E;
+}
+.ps-tip.gold { background: #F8F1DF; border-left-color: #D4B062; color: #5C4716; }
+.ps-tip.warn { background: #FBF1EF; border-left-color: #B4533D; color: #633328; }
+.ps-tip strong { color: #191816; }
+
+.ps-footer {
+  display: flex; justify-content: space-between; align-items: center;
+  margin-top: 8pt; padding-top: 4pt; border-top: 0.5pt solid #E4DFD6;
+  font-family: "JetBrains Mono", monospace; font-size: 6pt; letter-spacing: 0.06em; color: #7E776E;
+}
+
+@page { size: A4 portrait; margin: 9mm; }
 @media print {
-  body { background: #fff; font-size: 11.5px; }
-  .container { max-width: none; padding: 0; }
+  html, body {
+    background: #fff !important; margin: 0 !important; padding: 0 !important;
+    -webkit-print-color-adjust: exact; print-color-adjust: exact;
+  }
+  body.print-one-page main.container,
+  body.print-one-page #lightbox { display: none !important; }
+  body.print-one-page #print-sheet {
+    display: block !important; width: 192mm; max-height: 277mm;
+    overflow: hidden; margin: 0; padding: 0; background: #fff;
+  }
   .cover-actions, .tabs, .detail-top-nav, .zoom-hint, .photo-placeholder, .alc-photo-strip, .visual-head .seg, .card-actions .btn-link, .progress-bar {
     display: none !important;
   }
   .card, .media-frame { box-shadow: none; break-inside: avoid; }
-  .visual-grid { grid-template-columns: 280px 1fr; }
-  .media-img-btn img { max-height: 260px; aspect-ratio: auto; object-fit: contain; }
-  .recipe-layout { grid-template-columns: 260px 1fr; gap: 14px; }
-  .recipe-side { position: static; }
 }

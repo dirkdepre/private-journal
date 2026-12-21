@@ -12,6 +12,7 @@
     docUrl: DEFAULT_DOC_URL,
     recipes: [],
     generated: null,
+    activeRecipe: null,
     filter: { course: 'Alle', media: 'Alle', query: '' }
   };
 
@@ -410,6 +411,7 @@
   function viewDetail(slug) {
     const r = S.recipes.find(x => x.slug === slug);
     if (!r) { location.hash = 'twee-sterren'; return; }
+    S.activeRecipe = r;
     setDocTitle(r.title);
 
     const isTwoStar = r.category === 'two-star';
@@ -518,7 +520,7 @@
         <div class="detail-top-nav">
           <button class="btn-link" type="button" id="btn-back">${backLabel}</button>
           <div style="display:flex; gap:8px; flex-wrap:wrap;">
-            <button class="btn btn-ghost btn-sm" type="button" id="btn-print">Afdrukken</button>
+            <button class="btn btn-ghost btn-sm" type="button" id="btn-print">PDF (1 pagina)</button>
             <a class="btn btn-ghost btn-sm" href="${esc(S.docUrl)}" target="_blank" rel="noopener">Bewerk in Google Doc ↗</a>
           </div>
         </div>
@@ -644,7 +646,7 @@
     `;
 
     $('btn-back').addEventListener('click', () => { location.hash = backHash; });
-    $('btn-print').addEventListener('click', () => window.print());
+    $('btn-print').addEventListener('click', () => printOnePage(r));
     bindChecklist('ing', 'ing-count', 'afgevinkt', 'ing-reset', 'ing-bar');
     bindChecklist('mep', 'mep-count', 'klaar', 'mep-reset', null);
 
@@ -665,6 +667,159 @@
     hydrateImages();
   }
 
+  /* ---------- 1-pagina A4 PDF / Print fiche ---------- */
+  function buildPrintSheetHtml(r) {
+    const isTwoStar = r.category === 'two-star';
+    const course = (r.meta && r.meta.course) || (isTwoStar ? '2-sterren' : 'Gerecht');
+    const dr = r.drawings && r.drawings[0];
+    const ph = r.photos && r.photos[0];
+    const thumbs = [];
+    if (dr && Api.getCachedImage && Api.getCachedImage(dr.id)) {
+      thumbs.push({ src: Api.getCachedImage(dr.id), label: 'Tekening' });
+    }
+    if (ph && Api.getCachedImage && Api.getCachedImage(ph.id)) {
+      thumbs.push({ src: Api.getCachedImage(ph.id), label: 'Foto' });
+    }
+    const ingHtml = (r.ingredients || []).map(g => `
+      <div class="ps-group">
+        ${g.group ? `<div class="ps-group-label">${esc(g.group)}</div>` : ''}
+        <ul class="ps-ing-list">
+          ${(g.items || []).map(it => `<li><span class="ps-box"></span><span>${esc(it)}</span></li>`).join('')}
+        </ul>
+      </div>`).join('');
+
+    const mepHtml = (r.miseEnPlace || []).map(item => {
+      const p = splitLabelValue(item);
+      return `<li>${p.label
+        ? `<div class="ps-mep-head"><strong>${esc(p.label)}</strong>${p.badge ? `<span class="ps-mep-tag">${esc(p.badge)}</span>` : ''}</div>${esc(p.desc)}`
+        : esc(p.desc)}</li>`;
+    }).join('');
+
+    const stepsHtml = (r.steps || []).map((g, gi) => {
+      const items = g.items || [];
+      const regularSteps = items.filter(it => !/^resultaat\s*:/i.test(it));
+      const resultLines = items.filter(it => /^resultaat\s*:/i.test(it));
+      const tag = stepTag(g.group);
+      const isPlate = /bord|dress/i.test(g.group);
+      return `
+        <div class="ps-step-block">
+          ${g.group ? `
+            <div class="ps-step-head">
+              <div class="ps-step-head-left">
+                <span class="ps-step-letter ${isPlate ? 'plate' : ''}">${esc(stepLetter(g.group, gi))}</span>
+                <h4 class="ps-step-title">${esc(stepDisplayTitle(g.group))}</h4>
+              </div>
+              ${tag ? `<span class="ps-step-tag">${esc(tag)}</span>` : ''}
+            </div>` : ''}
+          <ol class="ps-steps">
+            ${regularSteps.map(s => `<li>${esc(s)}</li>`).join('')}
+          </ol>
+          ${resultLines.map(rl => `<div class="ps-result"><strong>Resultaat:</strong> ${esc(rl.replace(/^resultaat\s*:\s*/i, ''))}</div>`).join('')}
+        </div>`;
+    }).join('');
+
+    const tipsHtml = (r.tips || []).map(t => {
+      const m = String(t).match(/^([^:]{2,52}):\s*(.+)$/);
+      const tone = tipTone(t);
+      return `<div class="ps-tip ${tone}">${m ? `<strong>${esc(m[1])}:</strong> ${esc(m[2])}` : esc(t)}</div>`;
+    }).join('');
+
+    return `
+      <div class="ps-wrap">
+        <header class="ps-header">
+          <div class="ps-head-text">
+            <p class="ps-eyebrow">dirkdepre.net · Private Journal · ${esc(r.tabTitle || 'Gerechten')}</p>
+            <div class="ps-badges">
+              <span class="ps-badge ${isTwoStar ? 'star' : 'teal'}">${isTwoStar ? '★★ ' : ''}${esc(course)}</span>
+              ${(r.meta && r.meta.status) ? `<span class="ps-badge">${esc(r.meta.status)}</span>` : ''}
+            </div>
+            <h1 class="ps-title">${esc(r.title)}</h1>
+            ${r.summary ? `<p class="ps-summary">${esc(r.summary)}</p>` : ''}
+            <div class="ps-meta">
+              <span>Gang: <strong>${esc(course)}</strong></span>
+              ${(r.meta && r.meta.servings) ? `<span>Personen: <strong>${esc(r.meta.servings)}</strong></span>` : ''}
+              ${(r.meta && r.meta.time) ? `<span>Tijd: <strong>${esc(r.meta.time)}</strong></span>` : ''}
+              <span>Bron: <strong>${esc(r.tabTitle || 'Google Docs')}</strong></span>
+            </div>
+          </div>
+          ${thumbs.length ? `
+            <div class="ps-thumbs">
+              ${thumbs.map(t => `<figure class="ps-thumb"><img src="${t.src}" alt="${esc(t.label)}" /><figcaption>${esc(t.label)}</figcaption></figure>`).join('')}
+            </div>` : ''}
+        </header>
+
+        <div class="ps-grid">
+          <div class="ps-col-side">
+            ${ingHtml ? `<section class="ps-sec"><h2 class="ps-sec-title">Ingrediënten</h2>${ingHtml}</section>` : ''}
+            ${mepHtml ? `<section class="ps-sec"><h2 class="ps-sec-title">Mise en place</h2><ul class="ps-mep-list">${mepHtml}</ul></section>` : ''}
+          </div>
+          <div class="ps-col-main">
+            ${stepsHtml ? `<section class="ps-sec"><h2 class="ps-sec-title">Stap voor stap</h2>${stepsHtml}</section>` : ''}
+            ${tipsHtml ? `<section class="ps-sec ps-tips"><h2 class="ps-sec-title">Tips</h2><div class="ps-tip-grid">${tipsHtml}</div></section>` : ''}
+          </div>
+        </div>
+
+        <footer class="ps-footer">
+          <span>Gerechten Journal · Keuken-fiche (1 pagina A4)</span>
+          <span>${esc(new Date().toLocaleDateString('nl-BE'))}</span>
+        </footer>
+      </div>`;
+  }
+
+  function preparePrintSheet(r) {
+    const sheet = $('print-sheet');
+    if (!sheet || !r) return;
+    sheet.innerHTML = buildPrintSheetHtml(r);
+    sheet.style.zoom = '';
+    sheet.classList.add('measuring');
+    // 279mm A4 printable height (297 - 18mm margins) ≈ 1054px @ 96dpi; keep safety buffer
+    const maxHeightPx = 1030;
+    const h = sheet.scrollHeight;
+    if (h > maxHeightPx) {
+      const scale = Math.max(0.60, maxHeightPx / h);
+      sheet.style.zoom = scale.toFixed(3);
+    }
+    sheet.classList.remove('measuring');
+    document.body.classList.add('print-one-page');
+  }
+
+  function cleanupPrintSheet() {
+    document.body.classList.remove('print-one-page');
+    const sheet = $('print-sheet');
+    if (sheet) sheet.style.zoom = '';
+  }
+
+  async function printOnePage(r) {
+    const btn = $('btn-print');
+    const oldLabel = btn ? btn.textContent : '';
+    const oldTitle = document.title;
+    if (btn) { btn.disabled = true; btn.textContent = 'PDF voorbereiden…'; }
+    try {
+      const ids = [];
+      if (r.drawings && r.drawings[0] && r.drawings[0].id) ids.push(r.drawings[0].id);
+      if (r.photos && r.photos[0] && r.photos[0].id) ids.push(r.photos[0].id);
+      await Promise.all(ids.map(id => Api.recipeImage(id).catch(() => null)));
+      preparePrintSheet(r);
+      document.title = r.title;
+      const done = () => {
+        cleanupPrintSheet();
+        document.title = oldTitle;
+        window.removeEventListener('afterprint', done);
+      };
+      window.addEventListener('afterprint', done);
+      setTimeout(() => { window.print(); setTimeout(done, 800); }, 60);
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = oldLabel || 'PDF (1 pagina)'; }
+    }
+  }
+
+  window.addEventListener('beforeprint', () => {
+    if (S.activeRecipe && !document.body.classList.contains('print-one-page')) {
+      preparePrintSheet(S.activeRecipe);
+    }
+  });
+  window.addEventListener('afterprint', cleanupPrintSheet);
+
   /* ---------- routing ---------- */
   function route() {
     const raw = (location.hash || '').replace(/^#/, '');
@@ -676,10 +831,13 @@
     document.querySelectorAll('.tab').forEach(b => b.classList.toggle('active', b.dataset.view === activeTab));
 
     if (tab === 'gerecht' && arg) viewDetail(arg);
-    else if (activeTab === 'a-la-carte') viewALaCarte();
-    else if (activeTab === 'menukaart') viewMenukaart();
-    else if (activeTab === 'alle') viewAll();
-    else viewTwoStar();
+    else {
+      S.activeRecipe = null;
+      if (activeTab === 'a-la-carte') viewALaCarte();
+      else if (activeTab === 'menukaart') viewMenukaart();
+      else if (activeTab === 'alle') viewAll();
+      else viewTwoStar();
+    }
 
     window.scrollTo({ top: 0 });
   }
