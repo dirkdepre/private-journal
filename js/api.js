@@ -31,7 +31,8 @@
   async function get(action, { fresh = false } = {}) {
     if (!fresh) { const c = cacheGet(action); if (c) return c; }
     const key = store.get(KEY_STORE) || '';
-    const res = await fetch(`${API_URL}?action=${encodeURIComponent(action)}&key=${encodeURIComponent(key)}`);
+    const extra = fresh ? '&fresh=1' : '';
+    const res = await fetch(`${API_URL}?action=${encodeURIComponent(action)}&key=${encodeURIComponent(key)}${extra}`);
     const data = await res.json();
     if (data && data.error === 'unauthorized') throw new Unauthorized('unauthorized');
     if (data && data.success === false) throw new Error(data.error || 'Onbekende fout');

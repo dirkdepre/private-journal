@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="nl-BE">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>Gerechten · Private Journal · dirkdepre.net</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,500;0,9..144,600;0,9..144,700;1,9..144,400&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css?v=20261221a" />
+</head>
+<body>
+  <main class="container">
+    <header class="cover">
+      <div class="cover-top">
+        <div>
+          <p class="eyebrow">dirkdepre.net · Private Journal</p>
+          <h1>Gerechten</h1>
+          <p class="lead" id="lead">Mijn eigen 2-sterren menu en à la carte gerechtjes, live uit Google Docs.</p>
+        </div>
+        <div class="cover-actions">
+          <a class="btn btn-ghost btn-sm" id="btn-doc" href="#" target="_blank" rel="noopener" hidden>Open Google Doc ↗</a>
+          <button class="btn btn-ghost btn-sm" id="btn-refresh" type="button">Vernieuwen</button>
+        </div>
+      </div>
+    </header>
+
+    <p class="loading" id="loading">Laden uit Google Docs…</p>
+
+    <div id="app" hidden>
+      <nav class="tabs" aria-label="Weergaven">
+        <button class="tab" data-view="twee-sterren" type="button">★★ Mijn eigen 2-sterren menu</button>
+        <button class="tab" data-view="a-la-carte" type="button">À la carte</button>
+        <button class="tab" data-view="menukaart" type="button">Menukaart</button>
+        <button class="tab" data-view="alle" type="button">Alle gerechten</button>
+      </nav>
+      <div id="view"></div>
+    </div>
+  </main>
+
+  <div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="Afbeelding vergroot">
+    <button class="lightbox-close" id="lightbox-close" type="button" aria-label="Sluit vergroting">×</button>
+    <div class="lightbox-inner">
+      <img id="lightbox-img" src="" alt="" referrerpolicy="no-referrer" />
+      <div class="lightbox-caption" id="lightbox-cap"></div>
+    </div>
+  </div>
+
+  <script src="js/format.js?v=20261221a"></script>
+  <script src="js/api.js?v=20261221a"></script>
+  <script src="js/recipes.js?v=20261221a"></script>
+</body>
+</html>
