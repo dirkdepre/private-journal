@@ -485,10 +485,28 @@ td.muted, .muted { color: var(--soft); }
 }
 
 /* ---------- 1-Page A4 Keuken-fiche (PDF / Print) ---------- */
+.print-bar { display: none; }
+.print-bar-inner {
+  max-width: 192mm; margin: 0 auto; display: flex; flex-wrap: wrap;
+  align-items: center; justify-content: space-between; gap: 10px;
+}
 .print-sheet { display: none; }
 .print-sheet.measuring {
   display: block; position: fixed; left: -9999px; top: 0;
   width: 192mm; visibility: hidden; pointer-events: none; background: #fff;
+}
+
+body.print-preview-mode { background: #EFECE6; }
+body.print-preview-mode main.container,
+body.print-preview-mode #lightbox { display: none !important; }
+body.print-preview-mode .print-bar {
+  display: block; position: sticky; top: 0; z-index: 40;
+  background: #FFFFFF; border-bottom: 1px solid var(--border); padding: 10px 18px;
+}
+body.print-preview-mode #print-sheet {
+  display: block; width: 210mm; max-width: calc(100% - 24px);
+  margin: 20px auto 40px; padding: 9mm; background: #fff;
+  box-shadow: 0 10px 32px rgba(25, 24, 22, 0.12); border-radius: 4px;
 }
 
 .ps-wrap {
@@ -620,10 +638,15 @@ td.muted, .muted { color: var(--soft); }
     -webkit-print-color-adjust: exact; print-color-adjust: exact;
   }
   body.print-one-page main.container,
-  body.print-one-page #lightbox { display: none !important; }
-  body.print-one-page #print-sheet {
-    display: block !important; width: 192mm; max-height: 277mm;
-    overflow: hidden; margin: 0; padding: 0; background: #fff;
+  body.print-one-page #lightbox,
+  body.print-preview-mode main.container,
+  body.print-preview-mode #lightbox,
+  .print-bar { display: none !important; }
+  body.print-one-page #print-sheet,
+  body.print-preview-mode #print-sheet {
+    display: block !important; width: 192mm !important; max-width: none !important; max-height: 277mm;
+    overflow: hidden; margin: 0 !important; padding: 0 !important;
+    box-shadow: none !important; border-radius: 0 !important; background: #fff;
   }
   .cover-actions, .tabs, .detail-top-nav, .zoom-hint, .photo-placeholder, .alc-photo-strip, .visual-head .seg, .card-actions .btn-link, .progress-bar {
     display: none !important;

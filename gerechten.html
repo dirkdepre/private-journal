@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,500;0,9..144,600;0,9..144,700;1,9..144,400&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=20261221c" />
+  <link rel="stylesheet" href="styles.css?v=20261221d" />
 </head>
 <body>
   <main class="container">
@@ -39,6 +39,13 @@
     </div>
   </main>
 
+  <div id="print-bar" class="print-bar" hidden>
+    <div class="print-bar-inner">
+      <button class="btn-link" id="print-bar-back" type="button">← Terug naar gerecht</button>
+      <span class="mono" id="print-bar-info">1 pagina A4 · Keuken-fiche</span>
+      <button class="btn btn-sm" id="print-bar-go" type="button">Opslaan als PDF / Afdrukken</button>
+    </div>
+  </div>
   <div id="print-sheet" class="print-sheet" aria-hidden="true"></div>
 
   <div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="Afbeelding vergroot">
@@ -49,8 +56,8 @@
     </div>
   </div>
 
-  <script src="js/format.js?v=20261221c"></script>
-  <script src="js/api.js?v=20261221c"></script>
-  <script src="js/recipes.js?v=20261221c"></script>
+  <script src="js/format.js?v=20261221d"></script>
+  <script src="js/api.js?v=20261221d"></script>
+  <script src="js/recipes.js?v=20261221d"></script>
 </body>
 </html>

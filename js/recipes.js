@@ -520,7 +520,7 @@
         <div class="detail-top-nav">
           <button class="btn-link" type="button" id="btn-back">${backLabel}</button>
           <div style="display:flex; gap:8px; flex-wrap:wrap;">
-            <button class="btn btn-ghost btn-sm" type="button" id="btn-print">PDF (1 pagina)</button>
+            <a class="btn btn-ghost btn-sm" id="btn-print" href="${esc(location.origin + location.pathname + '#print/' + encodeURIComponent(r.slug))}" target="_blank" rel="noopener">PDF (1 pagina) ↗</a>
             <a class="btn btn-ghost btn-sm" href="${esc(S.docUrl)}" target="_blank" rel="noopener">Bewerk in Google Doc ↗</a>
           </div>
         </div>
@@ -646,7 +646,6 @@
     `;
 
     $('btn-back').addEventListener('click', () => { location.hash = backHash; });
-    $('btn-print').addEventListener('click', () => printOnePage(r));
     bindChecklist('ing', 'ing-count', 'afgevinkt', 'ing-reset', 'ing-bar');
     bindChecklist('mep', 'mep-count', 'klaar', 'mep-reset', null);
 
@@ -783,38 +782,64 @@
     document.body.classList.add('print-one-page');
   }
 
-  function cleanupPrintSheet() {
+  function exitPrintPreviewMode() {
+    document.body.classList.remove('print-preview-mode');
     document.body.classList.remove('print-one-page');
+    const bar = $('print-bar');
+    if (bar) bar.hidden = true;
     const sheet = $('print-sheet');
     if (sheet) sheet.style.zoom = '';
   }
 
-  async function printOnePage(r) {
-    const btn = $('btn-print');
-    const oldLabel = btn ? btn.textContent : '';
-    const oldTitle = document.title;
-    if (btn) { btn.disabled = true; btn.textContent = 'PDF voorbereiden…'; }
-    try {
-      const ids = [];
-      if (r.drawings && r.drawings[0] && r.drawings[0].id) ids.push(r.drawings[0].id);
-      if (r.photos && r.photos[0] && r.photos[0].id) ids.push(r.photos[0].id);
+  function cleanupPrintSheet() {
+    document.body.classList.remove('print-one-page');
+    const sheet = $('print-sheet');
+    if (sheet && !document.body.classList.contains('print-preview-mode')) sheet.style.zoom = '';
+  }
+
+  async function viewPrintMode(slug) {
+    const r = S.recipes.find(x => x.slug === slug);
+    if (!r) { exitPrintPreviewMode(); location.hash = 'twee-sterren'; return; }
+    S.activeRecipe = r;
+    document.title = r.title;
+    document.body.classList.add('print-preview-mode');
+    const bar = $('print-bar');
+    const info = $('print-bar-info');
+    const backBtn = $('print-bar-back');
+    const goBtn = $('print-bar-go');
+    bar.hidden = false;
+    info.textContent = 'Beelden laden voor 1-pagina PDF…';
+
+    backBtn.onclick = () => {
+      exitPrintPreviewMode();
+      location.hash = 'gerecht/' + r.slug;
+    };
+    goBtn.onclick = () => window.print();
+
+    // Render direct met wat al beschikbaar is, wacht op ontbrekende beelden, en meet dan de exacte A4-hoogte
+    preparePrintSheet(r);
+    const ids = [];
+    if (r.drawings && r.drawings[0] && r.drawings[0].id) ids.push(r.drawings[0].id);
+    if (r.photos && r.photos[0] && r.photos[0].id) ids.push(r.photos[0].id);
+    if (ids.length) {
       await Promise.all(ids.map(id => Api.recipeImage(id).catch(() => null)));
-      preparePrintSheet(r);
-      document.title = r.title;
-      const done = () => {
-        cleanupPrintSheet();
-        document.title = oldTitle;
-        window.removeEventListener('afterprint', done);
-      };
-      window.addEventListener('afterprint', done);
-      setTimeout(() => { window.print(); setTimeout(done, 800); }, 60);
-    } finally {
-      if (btn) { btn.disabled = false; btn.textContent = oldLabel || 'PDF (1 pagina)'; }
+    }
+    if (!document.body.classList.contains('print-preview-mode') || S.activeRecipe !== r) return;
+    preparePrintSheet(r);
+    document.body.classList.remove('print-one-page');
+    info.textContent = '1 pagina A4 · klik Opslaan als PDF (of Cmd+P)';
+
+    if (window.self === window.top) {
+      setTimeout(() => {
+        if (document.body.classList.contains('print-preview-mode') && S.activeRecipe === r) {
+          window.print();
+        }
+      }, 300);
     }
   }
 
   window.addEventListener('beforeprint', () => {
-    if (S.activeRecipe && !document.body.classList.contains('print-one-page')) {
+    if (S.activeRecipe && !document.body.classList.contains('print-one-page') && !document.body.classList.contains('print-preview-mode')) {
       preparePrintSheet(S.activeRecipe);
     }
   });
@@ -824,13 +849,21 @@
   function route() {
     const raw = (location.hash || '').replace(/^#/, '');
     const [tab, arg] = raw.split('/');
+
+    if (tab === 'print' && arg) {
+      viewPrintMode(decodeURIComponent(arg));
+      return;
+    }
+
+    exitPrintPreviewMode();
+
     const activeTab = (tab === 'gerecht')
       ? ((S.recipes.find(r => r.slug === arg) || {}).category === 'two-star' ? 'twee-sterren' : 'a-la-carte')
       : (['twee-sterren', 'a-la-carte', 'menukaart', 'alle'].includes(tab) ? tab : 'twee-sterren');
 
     document.querySelectorAll('.tab').forEach(b => b.classList.toggle('active', b.dataset.view === activeTab));
 
-    if (tab === 'gerecht' && arg) viewDetail(arg);
+    if (tab === 'gerecht' && arg) viewDetail(decodeURIComponent(arg));
     else {
       S.activeRecipe = null;
       if (activeTab === 'a-la-carte') viewALaCarte();
