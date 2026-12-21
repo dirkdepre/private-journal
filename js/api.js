@@ -22,8 +22,33 @@
   function cacheSet(action, d) {
     try { sessionStorage.setItem('pj_c2_' + action, JSON.stringify({ t: Date.now(), d })); } catch (e) {}
   }
+  const imgCache = new Map();
+  const imgInflight = new Map();
+
   function cacheClear() {
+    imgCache.clear();
     try { Object.keys(sessionStorage).filter(k => k.startsWith('pj_c')).forEach(k => sessionStorage.removeItem(k)); } catch (e) {}
+  }
+
+  async function recipeImage(id) {
+    if (!id) throw new Error('missing_id');
+    if (imgCache.has(id)) return imgCache.get(id);
+    if (imgInflight.has(id)) return imgInflight.get(id);
+    const key = store.get(KEY_STORE) || '';
+    const p = (async () => {
+      try {
+        const res = await fetch(`${API_URL}?action=recipeImage&id=${encodeURIComponent(id)}&key=${encodeURIComponent(key)}`);
+        const data = await res.json();
+        if (data && data.error === 'unauthorized') throw new Unauthorized('unauthorized');
+        if (!data || data.success === false || !data.dataUrl) throw new Error((data && data.error) || 'Afbeelding laden mislukt');
+        imgCache.set(id, data.dataUrl);
+        return data.dataUrl;
+      } finally {
+        imgInflight.delete(id);
+      }
+    })();
+    imgInflight.set(id, p);
+    return p;
   }
 
   class Unauthorized extends Error {}
@@ -103,5 +128,5 @@
     };
   }
 
-  window.Api = { get, post, boot, Unauthorized, clearCache: cacheClear };
+  window.Api = { get, post, boot, Unauthorized, clearCache: cacheClear, recipeImage, getCachedImage: (id) => imgCache.get(id) || '' };
 })();

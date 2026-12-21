@@ -6,11 +6,12 @@
   const APPS_SCRIPT_EDITOR_URL = 'https://script.google.com/home/projects/1t2XHALcnE1-N1gIcjI_a_7alSkjtRPBdyBsAMgLhk17o2IRbYPAtpQVU/edit';
   const COURSE_ORDER = ['amuse', 'voorgerecht', 'tussengerecht', 'hoofdgerecht', 'bijgerecht', 'kaas', 'dessert'];
 
+  const PLACEHOLDER_SVG = 'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 1 1%22%3E%3C/svg%3E';
+
   const S = {
     docUrl: DEFAULT_DOC_URL,
     recipes: [],
     generated: null,
-    retriedImages: false,
     filter: { course: 'Alle', media: 'Alle', query: '' }
   };
 
@@ -121,33 +122,50 @@
     return hay.includes(q);
   }
 
-  function mediaImg(url, alt, extraAttrs = '') {
-    return `<img src="${esc(url)}" alt="${esc(alt)}" referrerpolicy="no-referrer" loading="lazy" data-doc-img="1" ${extraAttrs} />`;
+  function mediaImg(imgObj, alt, extraClass = '') {
+    const id = (imgObj && imgObj.id) || '';
+    const cached = id && Api.getCachedImage ? Api.getCachedImage(id) : '';
+    const src = cached || PLACEHOLDER_SVG;
+    const cls = `doc-img${cached ? '' : ' is-loading'}${extraClass ? ' ' + extraClass : ''}`;
+    return `<img src="${src}" alt="${esc(alt)}" class="${cls}" data-img-id="${esc(id)}" decoding="async" />`;
   }
 
   function setDocTitle(pageTitle) {
     document.title = `${pageTitle} · Private Journal · dirkdepre.net`;
   }
 
-  function bindDocImageRetry() {
-    document.querySelectorAll('img[data-doc-img="1"]').forEach(img => {
-      img.addEventListener('error', async () => {
-        if (S.retriedImages) return;
-        S.retriedImages = true;
-        try {
-          await loadData(true);
-        } catch (e) {}
-      }, { once: true });
+  function hydrateImages() {
+    const imgs = Array.from(document.querySelectorAll('img[data-img-id]'));
+    const uniqueIds = Array.from(new Set(imgs.map(el => el.dataset.imgId).filter(Boolean)));
+    uniqueIds.forEach(async (id) => {
+      try {
+        const dataUrl = await Api.recipeImage(id);
+        document.querySelectorAll(`img[data-img-id="${CSS.escape(id)}"]`).forEach(el => {
+          el.src = dataUrl;
+          el.classList.remove('is-loading', 'is-error');
+        });
+      } catch (e) {
+        document.querySelectorAll(`img[data-img-id="${CSS.escape(id)}"]`).forEach(el => {
+          el.classList.remove('is-loading');
+          el.classList.add('is-error');
+        });
+      }
     });
   }
 
   /* ---------- Lightbox ---------- */
-  function openLightbox(src, cap) {
-    $('lightbox-img').src = src;
-    $('lightbox-img').alt = cap || '';
+  async function openLightbox(id, cap) {
     $('lightbox-cap').textContent = cap || '';
+    $('lightbox-img').alt = cap || '';
+    $('lightbox-img').src = (Api.getCachedImage && Api.getCachedImage(id)) || PLACEHOLDER_SVG;
     $('lightbox').classList.add('open');
     $('lightbox-close').focus();
+    if (id && !(Api.getCachedImage && Api.getCachedImage(id))) {
+      try {
+        const dataUrl = await Api.recipeImage(id);
+        if ($('lightbox').classList.contains('open')) $('lightbox-img').src = dataUrl;
+      } catch (e) {}
+    }
   }
   function closeLightbox() {
     $('lightbox').classList.remove('open');
@@ -160,8 +178,8 @@
   });
 
   function bindLightboxTriggers() {
-    document.querySelectorAll('[data-lightbox-src]').forEach(btn => {
-      btn.addEventListener('click', () => openLightbox(btn.dataset.lightboxSrc, btn.dataset.lightboxCap));
+    document.querySelectorAll('[data-lightbox-id]').forEach(btn => {
+      btn.addEventListener('click', () => openLightbox(btn.dataset.lightboxId, btn.dataset.lightboxCap));
     });
   }
 
@@ -196,7 +214,7 @@
       <button class="recipe-card" type="button" data-open="${esc(r.slug)}">
         ${mainImg ? `
           <div class="recipe-thumb">
-            ${mediaImg(mainImg.url, r.title)}
+            ${mediaImg(mainImg, r.title)}
             <div class="thumb-badges">
               <span class="badge star">★★ ${esc(course)}</span>
               <span class="badge ${mediaCls}" style="background:${hasPhoto && hasDrawing ? 'rgba(232,240,241,0.95)' : 'rgba(247,246,243,0.92)'};">${esc(mediaLabel)}</span>
@@ -232,7 +250,7 @@
     return `
       <button class="alc-card" type="button" data-open="${esc(r.slug)}">
         ${photo ? `
-          <div class="alc-card-photo">${mediaImg(photo.url, r.title)}</div>
+          <div class="alc-card-photo">${mediaImg(photo, r.title)}</div>
         ` : `
           <div class="alc-card-top ${cardTopTone(course)}">
             <div class="alc-card-meta-top">
@@ -287,7 +305,7 @@
         </div>`}
     `;
     bindCardClicks();
-    bindDocImageRetry();
+    hydrateImages();
   }
 
   function viewALaCarte() {
@@ -319,7 +337,7 @@
     `;
     bindAlcFilterEvents(viewALaCarte);
     bindCardClicks();
-    bindDocImageRetry();
+    hydrateImages();
   }
 
   function viewAll() {
@@ -348,7 +366,7 @@
     });
     if ($('alc-reset')) $('alc-reset').addEventListener('click', () => { S.filter = { course: 'Alle', media: 'Alle', query: '' }; viewAll(); });
     bindCardClicks();
-    bindDocImageRetry();
+    hydrateImages();
   }
 
   function bindAlcFilterEvents(rerender) {
@@ -380,13 +398,13 @@
               <div class="eyebrow" style="color:#7A5C17; margin-bottom:2px;">${esc(course)} · ${hasPhoto ? 'Schets + Foto' : 'Concept schets'}</div>
               <div class="menu-course-name">${esc(r.title)}</div>
               ${r.summary ? `<p class="menu-course-sub">${esc(r.summary)}</p>` : ''}
-              ${thumb ? mediaImg(thumb.url, r.title, 'class="menu-course-thumb"') : ''}
+              ${thumb ? mediaImg(thumb, r.title, 'menu-course-thumb') : ''}
             </div>`;
         }).join('') : `<div class="menu-divider"></div><p class="sec-lead">Voeg eerst een gerecht toe in de tab <strong>Mijn eigen 2-sterren menu</strong>.</p>`}
       </div>
     `;
     bindCardClicks();
-    bindDocImageRetry();
+    hydrateImages();
   }
 
   function viewDetail(slug) {
@@ -418,15 +436,15 @@
           </div>
           <div class="visual-grid compare-both" id="cmp-grid">
             <figure class="media-frame sketch" id="cmp-sketch">
-              <button class="media-img-btn" type="button" data-lightbox-src="${esc(dr.url)}" data-lightbox-cap="${esc(r.title)} — opmaakschets">
-                ${mediaImg(dr.url, r.title + ' — tekening')}
+              <button class="media-img-btn" type="button" data-lightbox-id="${esc(dr.id)}" data-lightbox-cap="${esc(r.title)} — opmaakschets">
+                ${mediaImg(dr, r.title + ' — tekening')}
                 <span class="zoom-hint">⤢ Zoom in</span>
               </button>
               <figcaption class="media-caption"><span><strong>Tekening</strong> · Opmaakschets</span><span class="mono">Ontwerp</span></figcaption>
             </figure>
             <figure class="media-frame" id="cmp-photo">
-              <button class="media-img-btn" type="button" data-lightbox-src="${esc(ph.url)}" data-lightbox-cap="${esc(r.title)} — echte foto">
-                ${mediaImg(ph.url, r.title + ' — foto')}
+              <button class="media-img-btn" type="button" data-lightbox-id="${esc(ph.id)}" data-lightbox-cap="${esc(r.title)} — echte foto">
+                ${mediaImg(ph, r.title + ' — foto')}
                 <span class="zoom-hint">⤢ Zoom in</span>
               </button>
               <figcaption class="media-caption"><span><strong>Foto</strong> · Echte gerecht</span><span class="mono">Resultaat</span></figcaption>
@@ -443,8 +461,8 @@
           </div>
           <div class="visual-grid">
             <figure class="media-frame sketch">
-              <button class="media-img-btn" type="button" data-lightbox-src="${esc(dr.url)}" data-lightbox-cap="${esc(r.title)} — opmaakschets">
-                ${mediaImg(dr.url, r.title + ' — tekening')}
+              <button class="media-img-btn" type="button" data-lightbox-id="${esc(dr.id)}" data-lightbox-cap="${esc(r.title)} — opmaakschets">
+                ${mediaImg(dr, r.title + ' — tekening')}
                 <span class="zoom-hint">⤢ Zoom in</span>
               </button>
               <figcaption class="media-caption"><span><strong>Tekening</strong> · Tweesterren-schets</span><span class="mono">Schets</span></figcaption>
@@ -462,8 +480,8 @@
         <section aria-label="Foto" style="margin-bottom:22px;">
           <div class="visual-grid single">
             <figure class="media-frame">
-              <button class="media-img-btn" type="button" data-lightbox-src="${esc(ph.url)}" data-lightbox-cap="${esc(r.title)} — foto">
-                ${mediaImg(ph.url, r.title + ' — foto')}
+              <button class="media-img-btn" type="button" data-lightbox-id="${esc(ph.id)}" data-lightbox-cap="${esc(r.title)} — foto">
+                ${mediaImg(ph, r.title + ' — foto')}
                 <span class="zoom-hint">⤢ Zoom in</span>
               </button>
               <figcaption class="media-caption"><span><strong>Foto</strong> · ${esc(r.title)}</span><span class="mono">Resultaat</span></figcaption>
@@ -487,8 +505,8 @@
       <div class="recipe-grid" style="margin-bottom:22px;">
         ${extras.map(img => `
           <figure class="media-frame">
-            <button class="media-img-btn" type="button" data-lightbox-src="${esc(img.url)}" data-lightbox-cap="${esc(r.title)} — ${esc(img.lbl)}">
-              ${mediaImg(img.url, r.title)}
+            <button class="media-img-btn" type="button" data-lightbox-id="${esc(img.id)}" data-lightbox-cap="${esc(r.title)} — ${esc(img.lbl)}">
+              ${mediaImg(img, r.title)}
               <span class="zoom-hint">⤢ Zoom in</span>
             </button>
             <figcaption class="media-caption"><span><strong>${esc(img.lbl)}</strong></span></figcaption>
@@ -644,7 +662,7 @@
     });
 
     bindLightboxTriggers();
-    bindDocImageRetry();
+    hydrateImages();
   }
 
   /* ---------- routing ---------- */
@@ -716,7 +734,7 @@
   document.querySelectorAll('.tab').forEach(btn => {
     btn.addEventListener('click', () => { location.hash = btn.dataset.view; });
   });
-  $('btn-refresh').addEventListener('click', () => { S.retriedImages = false; loadData(true); });
+  $('btn-refresh').addEventListener('click', () => { Api.clearCache(); loadData(true); });
   window.addEventListener('hashchange', route);
 
   Api.boot(() => loadData(false));

@@ -346,7 +346,10 @@ td.muted, .muted { color: var(--soft); }
   position: relative; display: block; width: 100%; padding: 0; border: 0; background: var(--tint);
   cursor: zoom-in; overflow: hidden; text-align: left;
 }
-.media-img-btn img { display: block; width: 100%; height: auto; aspect-ratio: 4 / 4; object-fit: cover; transition: transform 0.25s ease; }
+.media-img-btn img { display: block; width: 100%; height: auto; aspect-ratio: 4 / 4; object-fit: cover; transition: transform 0.25s ease, opacity 0.2s ease; }
+.doc-img { transition: opacity 0.2s ease; }
+.doc-img.is-loading { background: var(--warm); opacity: 0.65; }
+.doc-img.is-error { background: var(--warm); opacity: 0.45; }
 .media-img-btn:hover img { transform: scale(1.018); }
 .zoom-hint {
   position: absolute; right: 12px; bottom: 12px; background: rgba(25, 24, 22, 0.72); color: #fff;
