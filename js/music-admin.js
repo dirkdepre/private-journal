@@ -63,47 +63,108 @@
     return { songs, exactMap, fuzzyMap };
   }
 
-  /* ---------- Apple Music .xml / .txt parser ---------- */
+  /* ---------- Apple Music .xml / .txt decoder & parser ---------- */
+  async function decodeTextFile(file) {
+    const buf = await file.arrayBuffer();
+    const bytes = new Uint8Array(buf);
+    let encoding = 'utf-8';
+    if (bytes.length >= 2 && bytes[0] === 0xFF && bytes[1] === 0xFE) encoding = 'utf-16le';
+    else if (bytes.length >= 2 && bytes[0] === 0xFE && bytes[1] === 0xFF) encoding = 'utf-16be';
+    let text = new TextDecoder(encoding).decode(buf);
+    if (encoding === 'utf-8' && text.includes('\u0000')) {
+      text = new TextDecoder('utf-16le').decode(buf);
+    }
+    if (text.charCodeAt(0) === 0xFEFF) text = text.slice(1);
+    return text;
+  }
+
+  function cleanCell(v) {
+    let s = String(v == null ? '' : v).trim();
+    if (s.length >= 2 && s[0] === '"' && s[s.length - 1] === '"') {
+      s = s.slice(1, -1).replace(/""/g, '"').trim();
+    }
+    return s;
+  }
+
+  function parsePlistDict(dictEl) {
+    const kids = Array.from(dictEl.children);
+    const obj = {};
+    for (let i = 0; i < kids.length - 1; i++) {
+      if (kids[i].tagName === 'key') obj[kids[i].textContent] = kids[i + 1];
+    }
+    return obj;
+  }
+
   function parseAppleMusicFile(fileName, text) {
+    const raw = (text && text.charCodeAt(0) === 0xFEFF) ? text.slice(1) : String(text || '');
     const parsed = [];
-    if (fileName.toLowerCase().endsWith('.xml') || text.trim().startsWith('<?xml')) {
-      const xml = new DOMParser().parseFromString(text, 'application/xml');
+    if (fileName.toLowerCase().endsWith('.xml') || raw.trim().startsWith('<?xml')) {
+      const xml = new DOMParser().parseFromString(raw, 'application/xml');
       const dicts = xml.querySelectorAll('plist > dict > dict > dict');
+      const byId = new Map();
+      const ordered = [];
       dicts.forEach(d => {
-        const kids = Array.from(d.children);
-        const obj = {};
-        for (let i = 0; i < kids.length - 1; i++) {
-          if (kids[i].tagName === 'key') obj[kids[i].textContent] = kids[i + 1].textContent;
-        }
-        if (obj.Name && obj.Artist) {
-          parsed.push({
-            pos: parsed.length + 1,
-            artist: obj.Artist.trim(),
-            song: obj.Name.trim(),
-            album: (obj.Album || '').trim(),
-            year: (obj.Year || '').trim()
-          });
-        }
+        const obj = parsePlistDict(d);
+        const name = obj.Name ? obj.Name.textContent.trim() : '';
+        const artist = obj.Artist ? obj.Artist.textContent.trim() : '';
+        if (!name || !artist) return;
+        const track = {
+          artist,
+          song: name,
+          album: obj.Album ? obj.Album.textContent.trim() : '',
+          year: obj.Year ? obj.Year.textContent.trim() : ''
+        };
+        ordered.push(track);
+        const tid = obj['Track ID'] ? obj['Track ID'].textContent.trim() : '';
+        if (tid) byId.set(tid, track);
       });
+
+      const rootDict = xml.querySelector('plist > dict');
+      const rootMap = rootDict ? parsePlistDict(rootDict) : {};
+      const playlistsEl = rootMap.Playlists;
+      let usedPlaylistOrder = false;
+      if (playlistsEl && playlistsEl.tagName === 'array') {
+        const plDicts = Array.from(playlistsEl.children).filter(el => el.tagName === 'dict');
+        for (const pl of plDicts) {
+          const plMap = parsePlistDict(pl);
+          const itemsEl = plMap['Playlist Items'];
+          if (!itemsEl || itemsEl.tagName !== 'array') continue;
+          const itemDicts = Array.from(itemsEl.children).filter(el => el.tagName === 'dict');
+          if (!itemDicts.length) continue;
+          itemDicts.forEach(it => {
+            const itMap = parsePlistDict(it);
+            const tid = itMap['Track ID'] ? itMap['Track ID'].textContent.trim() : '';
+            const tr = tid ? byId.get(tid) : null;
+            if (tr) parsed.push({ pos: parsed.length + 1, ...tr });
+          });
+          if (parsed.length) {
+            usedPlaylistOrder = true;
+            break;
+          }
+        }
+      }
+      if (!usedPlaylistOrder) {
+        ordered.forEach(tr => parsed.push({ pos: parsed.length + 1, ...tr }));
+      }
     } else {
-      const lines = text.split(/\r?\n/).filter(l => l.trim());
+      const lines = raw.split(/\r\n|\r|\n/).filter(l => l.trim());
       if (lines.length > 1) {
-        const hdr = lines[0].split('\t').map(h => h.trim().toLowerCase());
-        const iName = hdr.findIndex(h => h === 'name' || h === 'naam');
+        const hdr = lines[0].split('\t').map(h => cleanCell(h).toLowerCase());
+        const iName = hdr.findIndex(h => h === 'name' || h === 'naam' || h === 'titel' || h === 'title');
         const iArt = hdr.findIndex(h => h === 'artist' || h === 'artiest');
         const iAlb = hdr.findIndex(h => h === 'album');
         const iYr = hdr.findIndex(h => h === 'year' || h === 'jaar');
         for (let i = 1; i < lines.length; i++) {
           const cols = lines[i].split('\t');
-          const song = iName >= 0 ? (cols[iName] || '').trim() : '';
-          const artist = iArt >= 0 ? (cols[iArt] || '').trim() : '';
+          const song = iName >= 0 ? cleanCell(cols[iName]) : '';
+          const artist = iArt >= 0 ? cleanCell(cols[iArt]) : '';
           if (song && artist) {
             parsed.push({
               pos: parsed.length + 1,
               artist,
               song,
-              album: iAlb >= 0 ? (cols[iAlb] || '').trim() : '',
-              year: iYr >= 0 ? (cols[iYr] || '').trim() : ''
+              album: iAlb >= 0 ? cleanCell(cols[iAlb]) : '',
+              year: iYr >= 0 ? cleanCell(cols[iYr]) : ''
             });
           }
         }
@@ -112,23 +173,36 @@
     return parsed;
   }
 
+  async function readAndParseAppleMusicFile(file) {
+    const text = await decodeTextFile(file);
+    return parseAppleMusicFile(file.name, text);
+  }
+
+  function matchTrackInCatalog(track, index) {
+    const { exactMap, fuzzyMap } = index || buildCatalogIndex();
+    const ek = norm(track.artist) + '||' + norm(track.song);
+    const exact = exactMap.get(ek);
+    if (exact) return { type: 'exact', match: exact };
+    const fk = fuzzyCore(track.artist) + '||' + fuzzyCore(track.song);
+    const near = fuzzyMap.get(fk);
+    if (near) return { type: 'near', match: near };
+    return { type: 'new', match: null };
+  }
+
   function matchIncomingTracks(tracks, label, suggestedName) {
-    const { exactMap, fuzzyMap } = buildCatalogIndex();
+    const index = buildCatalogIndex();
     ST.impSrcLabel = label;
     ST.impName = suggestedName || label;
     ST.impFilter = 'all';
     ST.impRows = tracks.map((t, i) => {
-      const ek = norm(t.artist) + '||' + norm(t.song);
-      const exact = exactMap.get(ek);
-      if (exact) {
-        return { ...t, pos: t.pos || i + 1, type: 'exact', match: exact, choice: 'link' };
-      }
-      const fk = fuzzyCore(t.artist) + '||' + fuzzyCore(t.song);
-      const near = fuzzyMap.get(fk);
-      if (near) {
-        return { ...t, pos: t.pos || i + 1, type: 'near', match: near, choice: 'link' };
-      }
-      return { ...t, pos: t.pos || i + 1, type: 'new', match: null, choice: 'new' };
+      const m = matchTrackInCatalog(t, index);
+      return {
+        ...t,
+        pos: t.pos || i + 1,
+        type: m.type,
+        match: m.match,
+        choice: m.match ? 'link' : 'new'
+      };
     });
     renderBeheer(ST.sub);
   }
@@ -265,7 +339,7 @@
           </div>
           <div class="card card-flush"><div class="table-wrap"><table class="clean">
             <thead><tr><th class="num">#</th><th>Ingelezen nummer</th><th>Match in Sheet</th><th>Album / Jaar</th><th class="num">Actie</th></tr></thead>
-            <tbody>${visible.slice(0, 200).map(r => {
+            <tbody>${visible.slice(0, 500).map(r => {
               const ri = ST.impRows.indexOf(r);
               let badge = '<span class="badge ok">Exact</span>';
               let info = r.match ? `Rij ${r.match.row} · ${esc(r.match.a)} — ${esc(r.match.s)}` : '';
@@ -286,7 +360,7 @@
                 <td>${esc(r.album || '—')}<div class="muted">${esc(r.year || '—')}</div></td>
                 <td class="num">${act}</td>
               </tr>`;
-            }).join('') || '<tr><td colspan="5" class="empty">Geen rijen in dit filter.</td></tr>'}</tbody>
+            }).join('') || '<tr><td colspan="5" class="empty">Geen rijen in dit filter.</td></tr>'}${visible.length > 500 ? `<tr><td colspan="5" class="muted" style="text-align:center;padding:12px;">+ ${visible.length - 500} extra nummers worden ook meegenomen bij het opslaan.</td></tr>` : ''}</tbody>
           </table></div></div>
         </section>` : ''}
     `;
@@ -499,7 +573,11 @@
     });
     const dz = $('dropzone');
     const fi = $('file-input');
-    if (fi) fi.addEventListener('change', e => handleImportFile(e.target.files[0]));
+    if (fi) fi.addEventListener('change', e => {
+      const f = e.target.files[0];
+      e.target.value = '';
+      handleImportFile(f);
+    });
     if (dz) {
       dz.addEventListener('dragover', e => { e.preventDefault(); dz.classList.add('drag'); });
       dz.addEventListener('dragleave', () => dz.classList.remove('drag'));
@@ -587,19 +665,19 @@
     });
   }
 
-  function handleImportFile(file) {
+  async function handleImportFile(file) {
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      const tracks = parseAppleMusicFile(file.name, String(reader.result || ''));
+    try {
+      const tracks = await readAndParseAppleMusicFile(file);
       if (!tracks.length) {
         toast('Geen nummers herkend. Gebruik een Apple Music .xml of .txt export.');
         return;
       }
       matchIncomingTracks(tracks, `Bestand: ${file.name}`, file.name.replace(/\.(xml|txt|tsv)$/i, ''));
       toast(`${tracks.length} nummers ingelezen uit ${file.name}`);
-    };
-    reader.readAsText(file);
+    } catch (e) {
+      toast('Kon bestand niet lezen: ' + e.message);
+    }
   }
 
   async function fetchRemotePlaylist(provider, url) {
@@ -785,5 +863,5 @@
   $('export-overlay').addEventListener('click', e => { if (e.target === $('export-overlay')) closeExport(); });
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('export-overlay').classList.contains('open')) closeExport(); });
 
-  window.MusicAdmin = { renderBeheer, openExport };
+  window.MusicAdmin = { renderBeheer, openExport, readAndParseAppleMusicFile, buildCatalogIndex, matchTrackInCatalog };
 })();

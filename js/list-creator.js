@@ -342,6 +342,100 @@
     render();
   }
 
+  async function importFileToList(file, mode) {
+    if (!file) return;
+    if (!window.MusicAdmin || !window.MusicAdmin.readAndParseAppleMusicFile) {
+      toast('Importmodule is nog niet geladen.');
+      return;
+    }
+    try {
+      const parsed = await window.MusicAdmin.readAndParseAppleMusicFile(file);
+      if (!parsed.length) {
+        toast('Geen nummers herkend. Gebruik een Apple Music .xml of .txt export.');
+        return;
+      }
+      const index = window.MusicAdmin.buildCatalogIndex();
+      let matched = 0;
+      const converted = parsed.map(t => {
+        const res = window.MusicAdmin.matchTrackInCatalog(t, index);
+        if (res.match) {
+          matched++;
+          const base = makeTrackFromSong(res.match);
+          if (!base.album && t.album) base.album = t.album;
+          if (!base.year && t.year) base.year = t.year;
+          return base;
+        }
+        return {
+          songId: null,
+          artist: t.artist,
+          song: t.song,
+          album: t.album || '',
+          year: t.year || '',
+          epicRank: 0,
+          existingRow: 0,
+          existingArtist: '',
+          existingSong: ''
+        };
+      });
+
+      if (mode === 'candidates') {
+        const existingKeys = new Set();
+        ST.slots.forEach(s => { if (s) existingKeys.add(trackKey(s)); });
+        ST.candidates.forEach(c => existingKeys.add(trackKey(c)));
+        let added = 0;
+        converted.forEach(tr => {
+          const k = trackKey(tr);
+          if (!k || k === '||' || existingKeys.has(k)) return;
+          existingKeys.add(k);
+          ST.candidates.push(tr);
+          added++;
+        });
+        saveDraft();
+        render();
+        toast(`${added} nummers toegevoegd aan Kandidaten (${matched} herkend in catalogus).`);
+        return;
+      }
+
+      // mode === 'slots'
+      const seen = new Set();
+      ST.slots = new Array(ST.length).fill(null);
+      let placed = 0;
+      const overflow = [];
+      converted.forEach(tr => {
+        const k = trackKey(tr);
+        if (!k || k === '||' || seen.has(k)) return;
+        seen.add(k);
+        if (placed < ST.length) {
+          ST.slots[placed++] = tr;
+        } else {
+          overflow.push(tr);
+        }
+      });
+
+      const candKeys = new Set(ST.candidates.map(trackKey));
+      let addedCands = 0;
+      overflow.forEach(tr => {
+        const k = trackKey(tr);
+        if (candKeys.has(k)) return;
+        candKeys.add(k);
+        ST.candidates.push(tr);
+        addedCands++;
+      });
+
+      if (!String(ST.listName || '').trim()) {
+        ST.listName = file.name.replace(/\.(xml|txt|tsv)$/i, '');
+      }
+      ST.quickRank = firstEmptyRank();
+      saveDraft();
+      render();
+      toast(addedCands
+        ? `${placed} nummers geplaatst (#1–#${placed}), ${addedCands} in Kandidaten (${matched} in catalogus).`
+        : `${placed} nummers ingeladen uit ${file.name} (${matched} herkend in catalogus).`);
+    } catch (e) {
+      toast('Kon bestand niet lezen: ' + e.message);
+    }
+  }
+
   async function saveListToSheet() {
     const name = String(ST.listName || '').trim();
     if (!name) { toast('Vul eerst een lijstnaam in (bv. 08.2027 Mighty 100).'); return; }
@@ -464,6 +558,7 @@
             ${loadOptions}
           </select>
           <button class="btn btn-ghost btn-sm" type="button" id="lc-load-btn">Laad lijst</button>
+          <label class="btn btn-ghost btn-sm" style="cursor:pointer;">Laad .xml / .txt<input type="file" id="lc-file-slots" accept=".xml,.txt,.tsv" hidden /></label>
           <button class="btn btn-ghost btn-sm" type="button" id="lc-clear" style="margin-left:auto;">Leegmaken</button>
         </div>
 
@@ -544,6 +639,7 @@
           <div class="card">
             <div class="sec-head" style="margin-bottom:8px;">
               <h3>Kandidaten <span class="badge up">${ST.candidates.length}</span></h3>
+              <label class="btn btn-ghost btn-sm" style="cursor:pointer;padding:4px 9px;font-size:11.5px;">+ Uit .xml / .txt<input type="file" id="lc-file-cands" accept=".xml,.txt,.tsv" hidden /></label>
             </div>
             <input class="input compact" id="lc-c-filter" type="search" value="${esc(ST.candFilter)}" placeholder="Filter kandidaten…" style="width:100%;margin-bottom:10px;" />
             <div class="lc-cand-list">
@@ -627,6 +723,16 @@
     $('lc-load-btn').addEventListener('click', () => {
       if (!ST.loadListIdx && ST.loadListIdx !== 0) { toast('Kies eerst een bestaande lijst.'); return; }
       loadExistingList(ST.loadListIdx);
+    });
+    if ($('lc-file-slots')) $('lc-file-slots').addEventListener('change', e => {
+      const f = e.target.files[0];
+      e.target.value = '';
+      importFileToList(f, 'slots');
+    });
+    if ($('lc-file-cands')) $('lc-file-cands').addEventListener('change', e => {
+      const f = e.target.files[0];
+      e.target.value = '';
+      importFileToList(f, 'candidates');
     });
     $('lc-save').addEventListener('click', saveListToSheet);
     $('lc-clear').addEventListener('click', () => {
