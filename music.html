@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=20261218e" />
+  <link rel="stylesheet" href="styles.css?v=20261227a" />
 </head>
 <body>
   <main class="container">
@@ -27,14 +27,73 @@
         <button class="tab" data-view="artiesten">Artiesten</button>
         <button class="tab" data-view="vergelijk">Vergelijk</button>
         <button class="tab" data-view="evergreens">Evergreens</button>
+        <button class="tab new-tab" data-view="beheer">Beheer &amp; Sync</button>
       </nav>
       <div id="view"></div>
     </div>
   </main>
+
+  <div class="overlay" id="export-overlay" role="dialog" aria-modal="true" aria-labelledby="exp-title">
+    <div class="modal" style="max-width:500px;">
+      <p class="eyebrow" id="exp-eyebrow" style="margin-bottom:4px;">Spotify-export</p>
+      <h3 id="exp-title">Maak playlist</h3>
+      <p class="sec-lead" id="exp-sub" style="margin-bottom:14px;"></p>
+
+      <div id="exp-form">
+        <div class="field">
+          <label for="exp-name">Playlist-naam</label>
+          <input class="input" id="exp-name" type="text" />
+        </div>
+        <div class="grid-2" style="gap:10px;">
+          <div class="field">
+            <label for="exp-vis">Zichtbaarheid</label>
+            <select class="select" id="exp-vis">
+              <option value="private">Privé</option>
+              <option value="public">Openbaar</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="exp-mode">Actie</label>
+            <select class="select" id="exp-mode">
+              <option value="create">Nieuwe playlist</option>
+              <option value="update">Bestaande bijwerken</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-msg err" id="exp-err"></div>
+        <div class="modal-actions">
+          <button class="btn btn-ghost" type="button" id="exp-cancel">Annuleren</button>
+          <button class="btn" type="button" id="exp-go">Matchen &amp; maken</button>
+        </div>
+      </div>
+
+      <div id="exp-progress" hidden>
+        <p style="margin:6px 0 0; font-size:14px; font-weight:600;" id="exp-prog-label">Tracks matchen…</p>
+        <div class="prog-track"><div class="prog-fill" id="exp-prog-fill"></div></div>
+        <p class="muted" style="margin:0;">We zoeken bij voorkeur de studioversie en slaan ontbrekende tracks over voor jouw review.</p>
+      </div>
+
+      <div id="exp-done" hidden>
+        <div class="banner" id="exp-done-banner" style="margin:6px 0 12px;"></div>
+        <div id="exp-miss-wrap" hidden>
+          <p style="font-size:13px; font-weight:600; margin:0 0 4px;" id="exp-miss-title"></p>
+          <ul class="miss-list" id="exp-miss"></ul>
+        </div>
+        <div class="modal-actions">
+          <button class="btn btn-ghost" type="button" id="exp-close">Sluiten</button>
+          <a class="btn" id="exp-open" href="#" target="_blank" rel="noopener" hidden>Open playlist ↗</a>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
-  <script src="js/format.js?v=20261218e"></script>
-  <script src="js/charts.js?v=20261218e"></script>
-  <script src="js/api.js?v=20261218e"></script>
-  <script src="js/music.js?v=20261218e"></script>
+  <script src="js/format.js?v=20261227a"></script>
+  <script src="js/charts.js?v=20261227a"></script>
+  <script src="js/api.js?v=20261227a"></script>
+  <script src="js/music.js?v=20261227a"></script>
+  <script src="js/music-admin.js?v=20261227a"></script>
 </body>
 </html>

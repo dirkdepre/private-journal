@@ -1,0 +1,789 @@
+/* Private Journal · Music Beheer & Sync (Apple Music, Metadata, Merge, Spotify & YouTube Music) */
+(function () {
+  const { esc } = Fmt;
+  const $ = (id) => document.getElementById(id);
+  const APPS_SCRIPT_EDITOR_URL = 'https://script.google.com/home/projects/1t2XHALcnE1-N1gIcjI_a_7alSkjtRPBdyBsAMgLhk17o2IRbYPAtpQVU/edit';
+
+  const ST = {
+    sub: 'import',
+    src: 'apple',
+    impFilter: 'all',
+    impName: '',
+    impSrcLabel: '',
+    impRows: [],
+    impBusy: false,
+    metaScope: 'top100',
+    metaRows: [],
+    metaLoaded: false,
+    metaBusy: false,
+    dupDismissed: new Set(),
+    conns: null,
+    toastTimer: null
+  };
+
+  function toast(msg) {
+    const el = $('toast');
+    if (!el) return;
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(ST.toastTimer);
+    ST.toastTimer = setTimeout(() => el.classList.remove('show'), 3400);
+  }
+
+  function norm(s) {
+    return String(s || '')
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/&/g, ' and ')
+      .replace(/[^a-z0-9]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  function fuzzyCore(s) {
+    return norm(String(s || '')
+      .replace(/^the\s+/i, '')
+      .replace(/\s*[\(\[][^)\]]*(remaster|live|edit|version|mono|stereo|deluxe|bonus|anniversary|feat\.?|ft\.?)[^)\]]*[\)\]]/ig, '')
+      .replace(/\s*-\s*\d{4}\s*remaster.*$/i, '')
+      .replace(/\s*-\s*(remastered|live|radio edit|single version).*$/i, '')
+    );
+  }
+
+  function buildCatalogIndex() {
+    const songs = (window.MusicApp && window.MusicApp.data && window.MusicApp.data.songs) || [];
+    const exactMap = new Map();
+    const fuzzyMap = new Map();
+    songs.forEach(s => {
+      const ek = norm(s.a) + '||' + norm(s.s);
+      if (!exactMap.has(ek)) exactMap.set(ek, s);
+      const fk = fuzzyCore(s.a) + '||' + fuzzyCore(s.s);
+      if (fk !== '||' && !fuzzyMap.has(fk)) fuzzyMap.set(fk, s);
+    });
+    return { songs, exactMap, fuzzyMap };
+  }
+
+  /* ---------- Apple Music .xml / .txt parser ---------- */
+  function parseAppleMusicFile(fileName, text) {
+    const parsed = [];
+    if (fileName.toLowerCase().endsWith('.xml') || text.trim().startsWith('<?xml')) {
+      const xml = new DOMParser().parseFromString(text, 'application/xml');
+      const dicts = xml.querySelectorAll('plist > dict > dict > dict');
+      dicts.forEach(d => {
+        const kids = Array.from(d.children);
+        const obj = {};
+        for (let i = 0; i < kids.length - 1; i++) {
+          if (kids[i].tagName === 'key') obj[kids[i].textContent] = kids[i + 1].textContent;
+        }
+        if (obj.Name && obj.Artist) {
+          parsed.push({
+            pos: parsed.length + 1,
+            artist: obj.Artist.trim(),
+            song: obj.Name.trim(),
+            album: (obj.Album || '').trim(),
+            year: (obj.Year || '').trim()
+          });
+        }
+      });
+    } else {
+      const lines = text.split(/\r?\n/).filter(l => l.trim());
+      if (lines.length > 1) {
+        const hdr = lines[0].split('\t').map(h => h.trim().toLowerCase());
+        const iName = hdr.findIndex(h => h === 'name' || h === 'naam');
+        const iArt = hdr.findIndex(h => h === 'artist' || h === 'artiest');
+        const iAlb = hdr.findIndex(h => h === 'album');
+        const iYr = hdr.findIndex(h => h === 'year' || h === 'jaar');
+        for (let i = 1; i < lines.length; i++) {
+          const cols = lines[i].split('\t');
+          const song = iName >= 0 ? (cols[iName] || '').trim() : '';
+          const artist = iArt >= 0 ? (cols[iArt] || '').trim() : '';
+          if (song && artist) {
+            parsed.push({
+              pos: parsed.length + 1,
+              artist,
+              song,
+              album: iAlb >= 0 ? (cols[iAlb] || '').trim() : '',
+              year: iYr >= 0 ? (cols[iYr] || '').trim() : ''
+            });
+          }
+        }
+      }
+    }
+    return parsed;
+  }
+
+  function matchIncomingTracks(tracks, label, suggestedName) {
+    const { exactMap, fuzzyMap } = buildCatalogIndex();
+    ST.impSrcLabel = label;
+    ST.impName = suggestedName || label;
+    ST.impFilter = 'all';
+    ST.impRows = tracks.map((t, i) => {
+      const ek = norm(t.artist) + '||' + norm(t.song);
+      const exact = exactMap.get(ek);
+      if (exact) {
+        return { ...t, pos: t.pos || i + 1, type: 'exact', match: exact, choice: 'link' };
+      }
+      const fk = fuzzyCore(t.artist) + '||' + fuzzyCore(t.song);
+      const near = fuzzyMap.get(fk);
+      if (near) {
+        return { ...t, pos: t.pos || i + 1, type: 'near', match: near, choice: 'link' };
+      }
+      return { ...t, pos: t.pos || i + 1, type: 'new', match: null, choice: 'new' };
+    });
+    renderBeheer(ST.sub);
+  }
+
+  /* ---------- Duplicate detection ---------- */
+  function detectDuplicates() {
+    const songs = (window.MusicApp && window.MusicApp.data && window.MusicApp.data.songs) || [];
+    const groups = new Map();
+    songs.forEach(s => {
+      if (!s.row) return;
+      const key = fuzzyCore(s.a) + '||' + fuzzyCore(s.s);
+      if (key === '||') return;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(s);
+    });
+    const pairs = [];
+    groups.forEach(arr => {
+      if (arr.length < 2) return;
+      const sorted = [...arr].sort((x, y) => {
+        const cx = Object.keys(x.x || {}).length;
+        const cy = Object.keys(y.x || {}).length;
+        if (cy !== cx) return cy - cx;
+        const ax = x.al ? 1 : 0;
+        const ay = y.al ? 1 : 0;
+        if (ay !== ax) return ay - ax;
+        return (x.row || 999999) - (y.row || 999999);
+      });
+      const keep = sorted[0];
+      for (let i = 1; i < sorted.length; i++) {
+        const drop = sorted[i];
+        const pid = `${keep.row}_${drop.row}`;
+        if (ST.dupDismissed.has(pid)) continue;
+        pairs.push({ id: pid, keep, drop });
+      }
+    });
+    pairs.sort((a, b) => (Object.keys(b.keep.x || {}).length + Object.keys(b.drop.x || {}).length) - (Object.keys(a.keep.x || {}).length + Object.keys(a.drop.x || {}).length));
+    return pairs;
+  }
+
+  function songChartsSummary(s) {
+    const lists = (window.MusicApp && window.MusicApp.data && window.MusicApp.data.lists) || [];
+    return Object.entries(s.x || {})
+      .map(([li, rk]) => ({ label: lists[li] ? lists[li].label : `Lijst ${li}`, rk, sort: lists[li] ? lists[li].sort : 0 }))
+      .sort((a, b) => b.sort - a.sort)
+      .slice(0, 6);
+  }
+
+  /* ---------- Render Subtabs ---------- */
+  function renderImportHtml() {
+    const exactN = ST.impRows.filter(r => r.type === 'exact').length;
+    const nearN = ST.impRows.filter(r => r.type === 'near' && r.choice === 'link').length;
+    const newN = ST.impRows.filter(r => r.type === 'new' || (r.type === 'near' && r.choice === 'new')).length;
+
+    const visible = ST.impRows.filter(r => {
+      if (ST.impFilter === 'all') return true;
+      if (ST.impFilter === 'near') return r.type === 'near' && r.choice === 'link';
+      if (ST.impFilter === 'new') return r.type === 'new' || (r.type === 'near' && r.choice === 'new');
+      if (ST.impFilter === 'exact') return r.type === 'exact';
+      return true;
+    });
+
+    return `
+      <div class="card">
+        <div class="sec-head" style="margin-bottom:12px;">
+          <div>
+            <h2>Nieuwe lijst importeren in Epic 100</h2>
+            <p class="sec-lead">Sleep een Apple Music-export binnen of plak een playlist-URL van Spotify / YouTube Music.</p>
+          </div>
+          <div class="pill-row">
+            <button class="pill ${ST.src === 'apple' ? 'active' : ''}" type="button" data-src="apple">Apple Music (.xml / .txt)</button>
+            <button class="pill ${ST.src === 'spotify' ? 'active' : ''}" type="button" data-src="spotify">Spotify URL</button>
+            <button class="pill ${ST.src === 'youtube' ? 'active' : ''}" type="button" data-src="youtube">YouTube Music URL</button>
+          </div>
+        </div>
+
+        <div id="src-apple" ${ST.src !== 'apple' ? 'hidden' : ''}>
+          <div class="dropzone" id="dropzone" role="button" tabindex="0">
+            <p class="dropzone-title">Sleep je Apple Music <span class="inline-code">.xml</span> of <span class="inline-code">.txt</span> export hierheen</p>
+            <p class="dropzone-sub">Archief → Bibliotheek → Afspeellijst exporteren. Alles wordt direct in je browser geanalyseerd vóór opslaan.</p>
+            <div class="dropzone-actions">
+              <label class="btn btn-sm" style="cursor:pointer;">Kies bestand<input type="file" id="file-input" accept=".xml,.txt,.tsv" hidden /></label>
+            </div>
+          </div>
+        </div>
+
+        <div id="src-spotify" ${ST.src !== 'spotify' ? 'hidden' : ''}>
+          <div class="filters" style="width:100%;">
+            <input class="input" id="in-sp-url" style="flex:1;min-width:220px;" type="url" placeholder="https://open.spotify.com/playlist/..." />
+            <button class="btn btn-spotify" type="button" id="btn-fetch-sp">Ophalen</button>
+          </div>
+          <p class="muted" style="margin:8px 0 0;">Zorg dat Spotify ingesteld staat onder <strong>Koppelingen</strong> (voor openbare lijsten volstaan Client ID &amp; Secret).</p>
+        </div>
+
+        <div id="src-youtube" ${ST.src !== 'youtube' ? 'hidden' : ''}>
+          <div class="filters" style="width:100%;">
+            <input class="input" id="in-yt-url" style="flex:1;min-width:220px;" type="url" placeholder="https://music.youtube.com/playlist?list=..." />
+            <button class="btn btn-yt" type="button" id="btn-fetch-yt">Ophalen</button>
+          </div>
+          <p class="muted" style="margin:8px 0 0;">Gebruikt YouTube Data API v3 onder jouw Google-account.</p>
+        </div>
+
+        ${ST.impRows.length ? `
+          <div class="target-bar">
+            <div class="filters" style="gap:16px;">
+              <div class="field-inline">
+                <label for="target-col">Doelkolom in Epic 100</label>
+                <input class="input" id="target-col" type="text" value="${esc(ST.impName)}" style="min-width:230px;" />
+              </div>
+              <span class="muted" style="max-width:290px;">Kolommen eindigend op <strong>Epic 100</strong> of <strong>Mighty 100</strong> tellen automatisch mee voor Epic Points.</span>
+            </div>
+            <button class="btn" type="button" id="btn-write-sheet" ${ST.impBusy ? 'disabled' : ''}>${ST.impBusy ? 'Schrijven naar Sheet…' : 'Schrijf naar Google Sheet (Epic 100)'}</button>
+          </div>` : ''}
+      </div>
+
+      <div id="imp-banner" class="banner" hidden style="margin-top:16px;"></div>
+
+      ${ST.impRows.length ? `
+        <section class="sec grid-4" style="margin-top:18px;">
+          <div class="kpi"><div class="kpi-label">Totaal nummers</div><div class="kpi-val accent">${ST.impRows.length}</div><div class="kpi-sub">${esc(ST.impSrcLabel)}</div></div>
+          <div class="kpi"><div class="kpi-label">Exact gematcht</div><div class="kpi-val">${exactN}</div><div class="kpi-sub">Bestaande rij invullen</div></div>
+          <div class="kpi"><div class="kpi-label">Bijna-matches</div><div class="kpi-val" style="color:#7A5C17;">${nearN}</div><div class="kpi-sub">Check gewenst</div></div>
+          <div class="kpi"><div class="kpi-label">Nieuwe rijen</div><div class="kpi-val">${newN}</div><div class="kpi-sub">Met formules E–H</div></div>
+        </section>
+
+        <section class="sec">
+          <div class="sec-head">
+            <div><h2>Match-preview vóór opslaan</h2><p class="sec-lead">Controleer eventuele bijna-matches voordat we naar Google Sheets schrijven.</p></div>
+            <div class="pill-row">
+              <button class="pill ${ST.impFilter === 'all' ? 'active' : ''}" type="button" data-if="all">Alle (${ST.impRows.length})</button>
+              <button class="pill ${ST.impFilter === 'near' ? 'active' : ''}" type="button" data-if="near">Check nodig (${nearN})</button>
+              <button class="pill ${ST.impFilter === 'new' ? 'active' : ''}" type="button" data-if="new">Nieuw (${newN})</button>
+              <button class="pill ${ST.impFilter === 'exact' ? 'active' : ''}" type="button" data-if="exact">Exact (${exactN})</button>
+            </div>
+          </div>
+          <div class="card card-flush"><div class="table-wrap"><table class="clean">
+            <thead><tr><th class="num">#</th><th>Ingelezen nummer</th><th>Match in Sheet</th><th>Album / Jaar</th><th class="num">Actie</th></tr></thead>
+            <tbody>${visible.slice(0, 200).map(r => {
+              const ri = ST.impRows.indexOf(r);
+              let badge = '<span class="badge ok">Exact</span>';
+              let info = r.match ? `Rij ${r.match.row} · ${esc(r.match.a)} — ${esc(r.match.s)}` : '';
+              let act = '<span class="muted">Auto</span>';
+              if (r.type === 'near') {
+                badge = r.choice === 'link' ? '<span class="badge warn">Bijna-match</span>' : '<span class="badge up">Als nieuw</span>';
+                info = r.choice === 'link' ? `Koppel aan: <strong>${esc(r.match.a)} — ${esc(r.match.s)}</strong> (rij ${r.match.row})` : 'Toevoegen als nieuwe rij';
+                act = `<button class="btn btn-ghost btn-sm" type="button" data-tog-match="${ri}">${r.choice === 'link' ? 'Als nieuw' : 'Koppel'}</button>`;
+              } else if (r.type === 'new') {
+                badge = '<span class="badge up">Nieuw</span>';
+                info = 'Wordt onderaan toegevoegd';
+                act = '<span class="muted">Nieuwe rij</span>';
+              }
+              return `<tr class="${r.type === 'near' && r.choice === 'link' ? 'row-warn' : ''}">
+                <td class="num"><span class="rank">${r.pos}</span></td>
+                <td><strong>${esc(r.song)}</strong><div class="muted">${esc(r.artist)}</div></td>
+                <td><div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">${badge}<span>${info}</span></div></td>
+                <td>${esc(r.album || '—')}<div class="muted">${esc(r.year || '—')}</div></td>
+                <td class="num">${act}</td>
+              </tr>`;
+            }).join('') || '<tr><td colspan="5" class="empty">Geen rijen in dit filter.</td></tr>'}</tbody>
+          </table></div></div>
+        </section>` : ''}
+    `;
+  }
+
+  function renderMetadataHtml() {
+    const songs = (window.MusicApp && window.MusicApp.data && window.MusicApp.data.songs) || [];
+    const missAlb = songs.filter(s => !s.al).length;
+    const missYr = songs.filter(s => !s.y).length;
+    const selCount = ST.metaRows.filter(r => r.checked && !r.done).length;
+
+    return `
+      <section class="grid-4" style="margin-bottom:18px;">
+        <div class="kpi"><div class="kpi-label">Catalogus</div><div class="kpi-val accent">${Fmt.int(songs.length)}</div><div class="kpi-sub">Nummers in Epic 100</div></div>
+        <div class="kpi"><div class="kpi-label">Zonder Album</div><div class="kpi-val" style="color:#7A5C17;">${Fmt.int(missAlb)}</div><div class="kpi-sub">Lege Album-cel</div></div>
+        <div class="kpi"><div class="kpi-label">Zonder Jaar</div><div class="kpi-val" style="color:#7A5C17;">${Fmt.int(missYr)}</div><div class="kpi-sub">Lege Jaar-cel</div></div>
+        <div class="kpi"><div class="kpi-label">Bron</div><div class="kpi-val small">iTunes Search API</div><div class="kpi-sub">Studioalbums eerst</div></div>
+      </section>
+
+      <div class="card" style="margin-bottom:16px;">
+        <div class="toolbar">
+          <div class="filters">
+            <span class="mono">Scope</span>
+            <select class="select" id="meta-scope">
+              <option value="top100" ${ST.metaScope === 'top100' ? 'selected' : ''}>Top 100 / hoogste Epic Rank</option>
+              <option value="charted" ${ST.metaScope === 'charted' ? 'selected' : ''}>Alle genoteerde nummers</option>
+              <option value="all" ${ST.metaScope === 'all' ? 'selected' : ''}>Alle rijen (batch 20)</option>
+            </select>
+            <button class="btn btn-ghost" type="button" id="btn-meta-scan" ${ST.metaBusy ? 'disabled' : ''}>${ST.metaBusy ? 'Zoeken…' : 'Zoek ontbrekende metadata (batch 20)'}</button>
+          </div>
+          <button class="btn" type="button" id="btn-meta-apply" ${selCount === 0 || ST.metaBusy ? 'disabled' : ''}>Pas geselecteerde updates toe (${selCount})</button>
+        </div>
+      </div>
+
+      <div id="meta-banner" class="banner" hidden></div>
+
+      ${ST.metaRows.length ? `
+        <div class="card card-flush"><div class="table-wrap"><table class="clean">
+          <thead><tr>
+            <th style="width:36px;"><input type="checkbox" id="meta-check-all" style="accent-color:var(--dirk);" /></th>
+            <th>Artiest &amp; nummer</th>
+            <th>Voorgesteld Album (bewerkbaar)</th>
+            <th class="num" style="width:90px;">Jaar</th>
+            <th>Zekerheid</th>
+          </tr></thead>
+          <tbody>${ST.metaRows.map((r, i) => `
+            <tr class="${r.done ? 'row-done' : (r.warn ? 'row-warn' : '')}">
+              <td>${r.done ? '✓' : `<input type="checkbox" data-mchk="${i}" ${r.checked ? 'checked' : ''} style="accent-color:var(--dirk);width:16px;height:16px;" />`}</td>
+              <td><strong>${esc(r.song)}</strong><div class="muted">${esc(r.artist)} · rij ${r.row}</div></td>
+              <td>${r.done ? esc(r.album) : `<input class="input compact" style="width:100%;min-width:160px;" data-malb="${i}" value="${esc(r.album)}" />`}</td>
+              <td class="num">${r.done ? esc(r.year) : `<input class="input compact" style="width:68px;text-align:right;" data-myr="${i}" value="${esc(r.year)}" />`}</td>
+              <td>${r.done ? '<span class="badge ok">✓ Bijgewerkt</span>' : `<span class="badge ${r.warn ? 'warn' : 'up'}">${esc(r.confidence)}</span>`}</td>
+            </tr>`).join('')}</tbody>
+        </table></div></div>` : `
+        <div class="note-strip">Klik op <strong>Zoek ontbrekende metadata (batch 20)</strong> om direct studioalbum- en jaar-voorstellen op te halen via iTunes. Compilaties (zoals <em>Greatest Hits</em>) worden automatisch herkend en standaard uitgevinkt.</div>`}
+    `;
+  }
+
+  function renderDuplicatesHtml() {
+    const pairs = detectDuplicates();
+    return `
+      <div class="note-strip" style="margin-bottom:16px;">
+        <strong>${pairs.length} mogelijke dubbel${pairs.length === 1 ? '' : 's'} gevonden</strong> · <strong>Veilige merge (0 noteringen verloren):</strong> alle lijstnoteringen van de dubbele rij worden eerst overgezet naar de hoofdrij; pas daarna wordt de dubbele rij verwijderd.
+      </div>
+      ${pairs.length ? `<div style="display:flex;flex-direction:column;gap:14px;">${pairs.slice(0, 30).map(p => {
+        const kc = songChartsSummary(p.keep);
+        const dc = songChartsSummary(p.drop);
+        return `
+          <div class="merge-card">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+              <span class="badge warn">Mogelijke dubbel</span>
+              <span class="mono" style="font-size:10px;">Rij ${p.keep.row} ↔ Rij ${p.drop.row}</span>
+            </div>
+            <div class="merge-grid">
+              <div class="merge-box keep">
+                <div class="mono" style="color:var(--dirk);font-size:10px;">Behouden (hoofdrij · #${p.keep.row})</div>
+                <div class="merge-song">${esc(p.keep.a)} — ${esc(p.keep.s)}</div>
+                <div class="merge-meta">${esc(p.keep.al || 'Album leeg')} · ${esc(p.keep.y || 'Jaar leeg')} · ${Object.keys(p.keep.x || {}).length} noteringen</div>
+                <div class="merge-charts">${kc.map(c => `<span class="badge up">${esc(c.label)} (#${c.rk})</span>`).join('')}</div>
+              </div>
+              <div class="merge-box drop">
+                <div class="mono" style="color:#7A5C17;font-size:10px;">Samenvoegen &amp; verwijderen (#${p.drop.row})</div>
+                <div class="merge-song">${esc(p.drop.a)} — ${esc(p.drop.s)}</div>
+                <div class="merge-meta">${esc(p.drop.al || 'Album leeg')} · ${esc(p.drop.y || 'Jaar leeg')} · ${Object.keys(p.drop.x || {}).length} noteringen</div>
+                <div class="merge-charts">${dc.map(c => `<span class="badge warn">→ ${esc(c.label)} (#${c.rk})</span>`).join('')}</div>
+              </div>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button class="btn btn-sm" type="button" data-merge="${esc(p.id)}">Voeg veilig samen</button>
+              <button class="btn btn-ghost btn-sm" type="button" data-skip="${esc(p.id)}">Geen dubbel</button>
+            </div>
+          </div>`;
+      }).join('')}</div>` : `<div class="banner"><span><strong>✓ Geen mogelijke dubbels gevonden</strong> in Epic 100.</span></div>`}
+    `;
+  }
+
+  function renderConnectionsHtml() {
+    const c = ST.conns;
+    const sp = (c && c.spotify) || {};
+    const yt = (c && c.youtube) || {};
+    const used = yt.dailyUnitsUsed || 0;
+    const limit = yt.dailyUnitsLimit || 10000;
+    const pct = Math.min(100, Math.round((used / limit) * 100));
+    const redirectUri = (c && c.redirectUri) || '';
+
+    return `
+      <div class="grid-3">
+        <div class="conn-card">
+          <div class="conn-head">
+            <div><h3>Spotify</h3><span class="mono" style="font-size:10px;">Tweerichtingsverkeer</span></div>
+            <span class="badge ${sp.connected ? 'ok' : (sp.hasClient ? 'warn' : 'down')}">${sp.connected ? '✓ Verbonden' : (sp.hasClient ? 'Nog autoriseren' : 'Instellen')}</span>
+          </div>
+          ${sp.connected ? `<p class="conn-body">Verbonden als <strong>${esc(sp.user || 'Spotify')}</strong>. Lijsten exporteren en importeren werkt direct.</p>` : `
+            <p class="conn-body">Vul eenmalig je Client ID &amp; Secret uit je Spotify Developer-app (<span class="inline-code">MusicaApp</span>) in. Ze worden veilig opgeslagen in Apps Script <span class="inline-code">ScriptProperties</span>.</p>
+            ${redirectUri ? `<div class="muted" style="font-size:11.5px;word-break:break-all;">Redirect URI: <span class="inline-code">${esc(redirectUri)}</span></div>` : ''}
+            <div class="field-inline"><label for="sp-cid">Client ID</label><input class="input compact" id="sp-cid" type="text" placeholder="Spotify Client ID" /></div>
+            <div class="field-inline"><label for="sp-csec">Client Secret</label><input class="input compact" id="sp-csec" type="password" placeholder="Spotify Client Secret" /></div>`}
+          <div class="conn-foot">
+            ${sp.connected
+              ? `<button class="btn btn-ghost btn-sm" type="button" id="btn-sp-disc">Ontkoppelen</button>`
+              : `<button class="btn btn-ghost btn-sm" type="button" id="btn-sp-save">Opslaan</button><button class="btn btn-spotify btn-sm" type="button" id="btn-sp-auth">Koppel Spotify ↗</button>`}
+          </div>
+        </div>
+
+        <div class="conn-card">
+          <div class="conn-head">
+            <div><h3>YouTube Music</h3><span class="mono" style="font-size:10px;">YouTube Data API v3</span></div>
+            <span class="badge ${yt.scopeReady ? 'ok' : 'warn'}">${yt.scopeReady ? '✓ Gekoppeld' : 'Autorisatie nodig'}</span>
+          </div>
+          <p class="conn-body">Loopt rechtstreeks onder jouw Google-account in Apps Script. YouTube-playlists verschijnen automatisch 1-op-1 in YouTube Music.</p>
+          <div>
+            <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--muted);margin-bottom:5px;">
+              <span>Dagquotum (gratis)</span>
+              <span class="mono" style="color:var(--ink);">${Fmt.int(used)} / ${Fmt.int(limit)} units</span>
+            </div>
+            <div class="quota-bar"><div class="quota-fill" style="width:${Math.max(2, pct)}%;"></div></div>
+          </div>
+          <div class="conn-foot">
+            ${yt.scopeReady
+              ? `<span class="muted">Klaar voor sync</span>`
+              : `<a class="btn btn-yt btn-sm" href="${esc(APPS_SCRIPT_EDITOR_URL)}" target="_blank" rel="noopener">Open Apps Script ↗</a><span class="muted" style="font-size:11.5px;">Draai TEST_YOUTUBE_KOPPELING</span>`}
+          </div>
+        </div>
+
+        <div class="conn-card">
+          <div class="conn-head">
+            <div><h3>Apple Music</h3><span class="mono" style="font-size:10px;">Bestandsimport</span></div>
+            <span class="badge ok">Geen login nodig</span>
+          </div>
+          <p class="conn-body">
+            <strong>Stap 1:</strong> Apple Music → <em>Archief → Bibliotheek → Afspeellijst exporteren</em> (<span class="inline-code">.xml</span> of <span class="inline-code">.txt</span>).<br />
+            <strong>Stap 2:</strong> Sleep het bestand in <em>Beheer &amp; Sync → Importeren</em>.
+          </p>
+          <div class="conn-foot">
+            <span class="muted">100% in de browser</span>
+            <button class="btn btn-ghost btn-sm" type="button" data-sub="import">Naar Importeren →</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  async function renderBeheer(arg) {
+    if (['import', 'metadata', 'duplicaten', 'koppelingen'].includes(arg)) ST.sub = arg;
+    const sheetUrl = (window.MusicApp && window.MusicApp.data && window.MusicApp.data.sheetUrl) || '#';
+
+    let body = '';
+    if (ST.sub === 'metadata') body = renderMetadataHtml();
+    else if (ST.sub === 'duplicaten') body = renderDuplicatesHtml();
+    else if (ST.sub === 'koppelingen') body = renderConnectionsHtml();
+    else body = renderImportHtml();
+
+    $('view').innerHTML = `
+      <div class="toolbar" style="margin-bottom:18px;">
+        <div class="seg" role="tablist" aria-label="Beheer-onderdelen">
+          <button class="${ST.sub === 'import' ? 'active' : ''}" type="button" data-sub="import">Importeren</button>
+          <button class="${ST.sub === 'metadata' ? 'active' : ''}" type="button" data-sub="metadata">Album &amp; Jaar aanvullen</button>
+          <button class="${ST.sub === 'duplicaten' ? 'active' : ''}" type="button" data-sub="duplicaten">Duplicaten samenvoegen</button>
+          <button class="${ST.sub === 'koppelingen' ? 'active' : ''}" type="button" data-sub="koppelingen">Koppelingen</button>
+        </div>
+        <a class="btn btn-ghost btn-sm" href="${esc(sheetUrl)}" target="_blank" rel="noopener">Open Epic 100 Sheet ↗</a>
+      </div>
+      ${body}
+    `;
+
+    wireBeheerEvents();
+
+    if (ST.sub === 'koppelingen' && !ST.conns) {
+      try {
+        ST.conns = await Api.get('musicConnections', { fresh: true });
+        if (ST.sub === 'koppelingen') renderBeheer('koppelingen');
+      } catch (e) {
+        toast('Kon verbindingsstatus niet laden: ' + e.message);
+      }
+    }
+  }
+
+  function wireBeheerEvents() {
+    document.querySelectorAll('[data-sub]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        ST.sub = btn.dataset.sub;
+        if (ST.sub === 'koppelingen') ST.conns = null;
+        renderBeheer(ST.sub);
+      });
+    });
+
+    // Import events
+    document.querySelectorAll('[data-src]').forEach(btn => {
+      btn.addEventListener('click', () => { ST.src = btn.dataset.src; renderBeheer('import'); });
+    });
+    const dz = $('dropzone');
+    const fi = $('file-input');
+    if (fi) fi.addEventListener('change', e => handleImportFile(e.target.files[0]));
+    if (dz) {
+      dz.addEventListener('dragover', e => { e.preventDefault(); dz.classList.add('drag'); });
+      dz.addEventListener('dragleave', () => dz.classList.remove('drag'));
+      dz.addEventListener('drop', e => { e.preventDefault(); dz.classList.remove('drag'); handleImportFile(e.dataTransfer.files[0]); });
+    }
+    if ($('btn-fetch-sp')) $('btn-fetch-sp').addEventListener('click', () => fetchRemotePlaylist('spotify', $('in-sp-url').value));
+    if ($('btn-fetch-yt')) $('btn-fetch-yt').addEventListener('click', () => fetchRemotePlaylist('youtube', $('in-yt-url').value));
+    document.querySelectorAll('[data-if]').forEach(b => b.addEventListener('click', () => { ST.impFilter = b.dataset.if; renderBeheer('import'); }));
+    document.querySelectorAll('[data-tog-match]').forEach(b => b.addEventListener('click', () => {
+      const r = ST.impRows[Number(b.dataset.togMatch)];
+      r.choice = r.choice === 'link' ? 'new' : 'link';
+      renderBeheer('import');
+    }));
+    if ($('target-col')) $('target-col').addEventListener('input', e => { ST.impName = e.target.value; });
+    if ($('btn-write-sheet')) $('btn-write-sheet').addEventListener('click', writeImportToSheet);
+
+    // Metadata events
+    if ($('meta-scope')) $('meta-scope').addEventListener('change', e => { ST.metaScope = e.target.value; });
+    if ($('btn-meta-scan')) $('btn-meta-scan').addEventListener('click', scanMissingMetadata);
+    if ($('btn-meta-apply')) $('btn-meta-apply').addEventListener('click', applyMetadataUpdates);
+    if ($('meta-check-all')) $('meta-check-all').addEventListener('change', e => {
+      ST.metaRows.forEach(r => { if (!r.done) r.checked = e.target.checked; });
+      renderBeheer('metadata');
+    });
+    document.querySelectorAll('[data-mchk]').forEach(cb => cb.addEventListener('change', () => {
+      ST.metaRows[Number(cb.dataset.mchk)].checked = cb.checked;
+      renderBeheer('metadata');
+    }));
+    document.querySelectorAll('[data-malb]').forEach(inp => inp.addEventListener('input', () => {
+      ST.metaRows[Number(inp.dataset.malb)].album = inp.value;
+    }));
+    document.querySelectorAll('[data-myr]').forEach(inp => inp.addEventListener('input', () => {
+      ST.metaRows[Number(inp.dataset.myr)].year = inp.value;
+    }));
+
+    // Duplicate events
+    const pairs = ST.sub === 'duplicaten' ? detectDuplicates() : [];
+    document.querySelectorAll('[data-merge]').forEach(btn => btn.addEventListener('click', async () => {
+      const pair = pairs.find(p => p.id === btn.dataset.merge);
+      if (!pair) return;
+      btn.disabled = true; btn.textContent = 'Samenvoegen…';
+      try {
+        const res = await Api.post({
+          action: 'musicMergeDuplicate',
+          keepRow: pair.keep.row, keepArtist: pair.keep.a, keepSong: pair.keep.s,
+          dropRow: pair.drop.row, dropArtist: pair.drop.a, dropSong: pair.drop.s
+        });
+        if (!res.success) throw new Error(res.error || 'Merge mislukt');
+        toast(`Samengevoegd: rij ${pair.drop.row} → rij ${pair.keep.row} (${res.mergedCols} noteringen overgezet)`);
+        await window.MusicApp.reload();
+      } catch (err) {
+        btn.disabled = false; btn.textContent = 'Voeg veilig samen';
+        toast('Merge fout: ' + err.message);
+      }
+    }));
+    document.querySelectorAll('[data-skip]').forEach(btn => btn.addEventListener('click', () => {
+      ST.dupDismissed.add(btn.dataset.skip);
+      renderBeheer('duplicaten');
+    }));
+
+    // Connections events
+    if ($('btn-sp-save')) $('btn-sp-save').addEventListener('click', async () => {
+      try {
+        const res = await Api.post({ action: 'spotifySaveConfig', clientId: $('sp-cid').value, clientSecret: $('sp-csec').value });
+        if (!res.success) throw new Error(res.error || 'Opslaan mislukt');
+        ST.conns = null;
+        toast('Spotify Client ID & Secret opgeslagen in Apps Script.');
+        renderBeheer('koppelingen');
+      } catch (e) { toast('Fout: ' + e.message); }
+    });
+    if ($('btn-sp-auth')) $('btn-sp-auth').addEventListener('click', async () => {
+      try {
+        const res = await Api.get('spotifyAuthUrl', { fresh: true });
+        if (res.url) {
+          window.open(res.url, '_blank', 'noopener');
+          toast('Autorisatie geopend in nieuw tabblad — keer daarna terug en klik Koppelingen.');
+        }
+      } catch (e) { toast('Fout: ' + e.message); }
+    });
+    if ($('btn-sp-disc')) $('btn-sp-disc').addEventListener('click', async () => {
+      await Api.post({ action: 'spotifyDisconnect' });
+      ST.conns = null;
+      toast('Spotify ontkoppeld.');
+      renderBeheer('koppelingen');
+    });
+  }
+
+  function handleImportFile(file) {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const tracks = parseAppleMusicFile(file.name, String(reader.result || ''));
+      if (!tracks.length) {
+        toast('Geen nummers herkend. Gebruik een Apple Music .xml of .txt export.');
+        return;
+      }
+      matchIncomingTracks(tracks, `Bestand: ${file.name}`, file.name.replace(/\.(xml|txt|tsv)$/i, ''));
+      toast(`${tracks.length} nummers ingelezen uit ${file.name}`);
+    };
+    reader.readAsText(file);
+  }
+
+  async function fetchRemotePlaylist(provider, url) {
+    if (!String(url || '').trim()) { toast('Plak eerst een geldige playlist-URL.'); return; }
+    try {
+      toast('Playlist ophalen…');
+      const action = provider === 'spotify' ? 'spotifyFetchPlaylist' : 'youtubeFetchPlaylist';
+      const res = await Api.post({ action, url });
+      if (!res.success) throw new Error(res.error || 'Ophalen mislukt');
+      matchIncomingTracks(res.tracks || [], `${provider === 'spotify' ? 'Spotify' : 'YouTube Music'}: ${res.name}`, res.name);
+      toast(`${(res.tracks || []).length} nummers opgehaald uit "${res.name}"`);
+    } catch (e) {
+      toast('Fout bij ophalen: ' + e.message);
+    }
+  }
+
+  async function writeImportToSheet() {
+    const listName = String(ST.impName || '').trim();
+    if (!listName) { toast('Geef een kolomnaam in voor Epic 100.'); return; }
+    ST.impBusy = true;
+    renderBeheer('import');
+    try {
+      const entries = ST.impRows.map(r => ({
+        rank: r.pos,
+        artist: r.artist,
+        song: r.song,
+        album: r.album || '',
+        year: r.year || '',
+        existingRow: (r.choice === 'link' && r.match) ? r.match.row : 0,
+        existingArtist: (r.choice === 'link' && r.match) ? r.match.a : '',
+        existingSong: (r.choice === 'link' && r.match) ? r.match.s : ''
+      }));
+      const res = await Api.post({ action: 'musicImportList', listName, entries });
+      if (!res.success) throw new Error(res.error || 'Schrijven mislukt');
+      ST.impRows = [];
+      ST.impBusy = false;
+      toast(`"${res.listName}" opgeslagen (${res.updatedExisting} gekoppeld, ${res.addedNew} nieuw)!`);
+      await window.MusicApp.reload();
+    } catch (e) {
+      ST.impBusy = false;
+      renderBeheer('import');
+      const b = $('imp-banner');
+      if (b) { b.className = 'banner err'; b.textContent = 'Fout: ' + e.message; b.hidden = false; }
+    }
+  }
+
+  async function scanMissingMetadata() {
+    const songs = (window.MusicApp && window.MusicApp.data && window.MusicApp.data.songs) || [];
+    let pool = songs.filter(s => s.row && (!s.al || !s.y));
+    if (ST.metaScope === 'top100') pool = pool.filter(s => s.p > 0).sort((a, b) => a.r - b.r);
+    else if (ST.metaScope === 'charted') pool = pool.filter(s => Object.keys(s.x || {}).length > 0).sort((a, b) => b.p - a.p);
+    const batch = pool.slice(0, 20);
+    if (!batch.length) { toast('Geen nummers met ontbrekend Album of Jaar in deze scope.'); return; }
+
+    ST.metaBusy = true;
+    renderBeheer('metadata');
+    try {
+      const res = await Api.post({
+        action: 'musicLookupMetadata',
+        tracks: batch.map(s => ({ row: s.row, artist: s.a, song: s.s }))
+      });
+      if (!res.success) throw new Error(res.error || 'Opzoeken mislukt');
+      ST.metaRows = (res.results || []).map(r => ({ ...r, checked: !r.warn && !!(r.album || r.year), done: false }));
+      ST.metaBusy = false;
+      renderBeheer('metadata');
+      toast(`${ST.metaRows.length} voorstellen opgehaald via iTunes.`);
+    } catch (e) {
+      ST.metaBusy = false;
+      renderBeheer('metadata');
+      toast('Metadata-fout: ' + e.message);
+    }
+  }
+
+  async function applyMetadataUpdates() {
+    const updates = ST.metaRows.filter(r => r.checked && !r.done).map(r => ({
+      row: r.row, artist: r.artist, song: r.song, album: r.album, year: r.year
+    }));
+    if (!updates.length) return;
+    ST.metaBusy = true;
+    renderBeheer('metadata');
+    try {
+      const res = await Api.post({ action: 'musicApplyMetadata', updates });
+      if (!res.success) throw new Error(res.error || 'Toepassen mislukt');
+      ST.metaRows.forEach(r => { if (r.checked && !r.done) { r.done = true; r.checked = false; } });
+      ST.metaBusy = false;
+      toast(`${res.applied} rijen bijgewerkt in Epic 100!`);
+      await window.MusicApp.reload();
+    } catch (e) {
+      ST.metaBusy = false;
+      renderBeheer('metadata');
+      toast('Fout bij opslaan: ' + e.message);
+    }
+  }
+
+  /* ---------- Playlist Export Modal (Spotify & YouTube Music) ---------- */
+  const EXP = { target: 'spotify', tracks: [], title: '' };
+
+  function openExport(title, tracks, target) {
+    EXP.target = target;
+    EXP.title = title;
+    EXP.tracks = tracks || [];
+    const isSp = target === 'spotify';
+    $('exp-eyebrow').textContent = isSp ? 'Spotify-export' : 'YouTube Music-export';
+    $('exp-title').textContent = `Maak playlist van ${title}`;
+    $('exp-sub').textContent = `${EXP.tracks.length} nummers worden automatisch gematcht met ${isSp ? 'Spotify' : 'YouTube Music'}.`;
+    $('exp-name').value = title;
+    $('exp-err').textContent = '';
+    $('exp-go').className = isSp ? 'btn btn-spotify' : 'btn btn-yt';
+    $('exp-form').hidden = false;
+    $('exp-progress').hidden = true;
+    $('exp-done').hidden = true;
+    $('export-overlay').classList.add('open');
+  }
+
+  function closeExport() { $('export-overlay').classList.remove('open'); }
+
+  async function runExport() {
+    const name = $('exp-name').value.trim() || EXP.title;
+    const isPublic = $('exp-vis').value === 'public';
+    const mode = $('exp-mode').value;
+    const isSp = EXP.target === 'spotify';
+    const batchSize = isSp ? 25 : 10;
+
+    $('exp-err').textContent = '';
+    $('exp-form').hidden = true;
+    $('exp-progress').hidden = false;
+    $('exp-prog-fill').style.width = '4%';
+    $('exp-prog-label').textContent = `0 / ${EXP.tracks.length} gematcht…`;
+
+    try {
+      const ids = [];
+      const missing = [];
+      for (let i = 0; i < EXP.tracks.length; i += batchSize) {
+        const slice = EXP.tracks.slice(i, i + batchSize).map((t, k) => ({ index: i + k, artist: t.artist, song: t.song }));
+        const mRes = await Api.post({ action: isSp ? 'spotifyMatchBatch' : 'youtubeMatchBatch', tracks: slice });
+        if (!mRes.success) throw new Error(mRes.error || 'Matchen mislukt');
+        (mRes.matches || []).forEach(m => {
+          const orig = EXP.tracks[m.index] || {};
+          const key = isSp ? m.uri : m.videoId;
+          if (key) ids.push(key);
+          else missing.push(`${orig.artist} — ${orig.song}`);
+        });
+        const done = Math.min(EXP.tracks.length, i + batchSize);
+        $('exp-prog-fill').style.width = Math.round((done / EXP.tracks.length) * 85) + '%';
+        $('exp-prog-label').textContent = `${done} / ${EXP.tracks.length} gematcht…`;
+      }
+
+      if (!ids.length) throw new Error('Geen enkele track gevonden.');
+      $('exp-prog-label').textContent = `${ids.length} tracks opslaan in playlist…`;
+      $('exp-prog-fill').style.width = '92%';
+
+      const pushPayload = isSp
+        ? { action: 'spotifyPushPlaylist', name, isPublic, mode, uris: ids }
+        : { action: 'youtubePushPlaylist', name, isPublic, mode, videoIds: ids };
+      const pRes = await Api.post(pushPayload);
+      if (!pRes.success) throw new Error(pRes.error || 'Aanmaken playlist mislukt');
+
+      $('exp-prog-fill').style.width = '100%';
+      $('exp-progress').hidden = true;
+      $('exp-done').hidden = false;
+      $('exp-done-banner').className = 'banner';
+      $('exp-done-banner').innerHTML = `<span><strong>✓ ${pRes.added} / ${EXP.tracks.length} toegevoegd</strong> aan "${esc(name)}"</span>`;
+      if (pRes.playlistUrl) { $('exp-open').href = pRes.playlistUrl; $('exp-open').hidden = false; }
+      else $('exp-open').hidden = true;
+
+      if (missing.length) {
+        $('exp-miss-wrap').hidden = false;
+        $('exp-miss-title').textContent = `${missing.length} track(s) niet gevonden:`;
+        $('exp-miss').innerHTML = missing.slice(0, 30).map(m => `<li><span>${esc(m)}</span></li>`).join('');
+      } else {
+        $('exp-miss-wrap').hidden = true;
+      }
+    } catch (e) {
+      $('exp-progress').hidden = true;
+      $('exp-form').hidden = false;
+      $('exp-err').textContent = e.message;
+    }
+  }
+
+  $('exp-cancel').addEventListener('click', closeExport);
+  $('exp-close').addEventListener('click', closeExport);
+  $('exp-go').addEventListener('click', runExport);
+  $('export-overlay').addEventListener('click', e => { if (e.target === $('export-overlay')) closeExport(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('export-overlay').classList.contains('open')) closeExport(); });
+
+  window.MusicAdmin = { renderBeheer, openExport };
+})();

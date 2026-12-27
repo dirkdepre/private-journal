@@ -15,8 +15,9 @@
   }
   function prepare(raw) {
     D.points = raw.points || {};
+    D.sheetUrl = raw.sheetUrl || 'https://docs.google.com/spreadsheets/d/102RTnBmc_twW9coGoataHJwRy-LMGaeC1DiO2kXVLVo/edit';
     D.lists = raw.lists.map((l, idx) => ({ ...l, idx, series: seriesName(l), label: editionLabel(l), entries: [] }));
-    D.songs = raw.songs.map((s, id) => ({ id, a: s.a, s: s.s, al: s.al || '', c: s.c || 0, p: s.p || 0, r: s.r || 0, x: s.x || {} }));
+    D.songs = raw.songs.map((s, id) => ({ id, row: s.row || 0, a: s.a, s: s.s, al: s.al || '', y: s.y || '', c: s.c || 0, p: s.p || 0, r: s.r || 0, x: s.x || {} }));
     D.songs.forEach(s => Object.entries(s.x).forEach(([li, rk]) => D.lists[li] && D.lists[li].entries.push({ id: s.id, rank: rk })));
     D.lists.forEach(l => l.entries.sort((a, b) => a.rank - b.rank));
     D.series = {};
@@ -59,6 +60,13 @@
     return l.editionsBefore.some(i => s.x[i]) ? '<span class="badge back">TERUG</span>' : '<span class="badge new">NIEUW</span>';
   }
 
+  const exportBtns = (key) => `<div class="export-actions"><button class="btn btn-spotify btn-sm" type="button" data-exp-btn="spotify" data-exp-key="${esc(key)}">→ Spotify-playlist</button><button class="btn btn-yt btn-sm" type="button" data-exp-btn="youtube" data-exp-key="${esc(key)}">→ YouTube Music</button></div>`;
+  const EXP_LISTS = {};
+  function regExport(key, title, songs) {
+    EXP_LISTS[key] = { title, tracks: songs.map(s => ({ artist: s.a, song: s.s })) };
+    return exportBtns(key);
+  }
+
   /* ---------- views ---------- */
   function viewLijsten(arg) {
     const l = D.lists[arg !== undefined && D.lists[arg] ? Number(arg) : latestList().idx];
@@ -68,9 +76,10 @@
     const dropped = prev ? prev.entries.filter(e => !song(e.id).x[l.idx]) : [];
     const artists = new Set(l.entries.map(e => song(e.id).a)).size;
     const rows = UI.showAll ? l.entries : l.entries.slice(0, 100);
+    const expHtml = regExport('list', l.label, l.entries.map(e => song(e.id)));
     $('view').innerHTML = `
-      <div class="toolbar"><div class="filters">${listSelect('sel-list', l.idx)}</div>
-        <span class="mono">${prev ? 'Vergeleken met ' + esc(prev.label) : 'Losse lijst'}</span></div>
+      <div class="toolbar"><div class="filters">${listSelect('sel-list', l.idx)}<span class="mono">${prev ? 'Vergeleken met ' + esc(prev.label) : 'Losse lijst'}</span></div>
+        ${expHtml}</div>
       <section class="sec grid-4">
         ${kpi('Nummers', Fmt.int(l.entries.length), '', 'accent')}
         ${kpi('Nieuwkomers', newCount === null ? '—' : Fmt.int(newCount), prev ? 'nooit eerder in de reeks' : '')}
@@ -218,7 +227,7 @@
         ${kpi('Artiesten in top 100', Fmt.int(artists))}
       </section>
       <section class="sec card"><h3>Punten per positie</h3><p class="sec-lead">Top 100 in teal, de twintig nummers die op de wip staan in goud.</p><div class="chart-box"><canvas id="c-ult"></canvas></div></section>
-      <section class="sec"><div class="sec-head"><div><h2>De ultieme 100</h2><p class="sec-lead">Gerangschikt op Epic Points.</p></div></div>
+      <section class="sec"><div class="sec-head"><div><h2>De ultieme 100</h2><p class="sec-lead">Gerangschikt op Epic Points.</p></div>${regExport('ultiem', 'De Ultieme 100', top)}</div>
         <div class="card card-flush"><div class="table-wrap"><table class="clean">
           <thead><tr><th class="num">#</th><th>Artiest</th><th>Nummer</th><th class="num">Punten</th><th class="num">Kloof ↑</th><th class="num">Noteringen</th><th class="num">Beste</th></tr></thead>
           <tbody>${top.map((s, k) => {
@@ -260,7 +269,7 @@
       songs.forEach(s => Object.keys(s.x).forEach(i => { const sr = D.lists[i].series; perSeries[sr] = (perSeries[sr] || 0) + 1; }));
       $('view').innerHTML = `
         <p><a class="link" href="#artiesten">← Alle artiesten</a></p>
-        <section class="sec card"><p class="eyebrow">Artiest</p><h2>${esc(a.name)}</h2></section>
+        <section class="sec card"><div class="profile-head"><div><p class="eyebrow">Artiest</p><h2>${esc(a.name)}</h2></div>${regExport('artist', a.name + ' — Epic 100', songs)}</div></section>
         <section class="sec grid-4">
           ${kpi('Totale punten', Fmt.int(a.points), `#${stats.indexOf(a) + 1} van ${stats.length} artiesten`, 'accent')}
           ${kpi('Nummers', Fmt.int(a.songs))}
@@ -336,7 +345,11 @@
         <tbody>${always.map(x => `<tr class="click" data-song="${x.s.id}"><td><strong>${esc(x.s.s)}</strong><div class="muted">${esc(x.s.a)}</div></td><td class="num">${Fmt.dec(x.avg, 1)}</td></tr>`).join('') || '<tr><td colspan="2" class="empty">Geen enkel nummer stond in elke editie.</td></tr>'}</tbody></table></div></div>`;
     };
     const longest = D.charted.map(s => ({ s, st: streaks(s) })).filter(x => x.st.len > 1).sort((a, b) => b.st.len - a.st.len || b.s.p - a.s.p).slice(0, 25);
+    const epicEver = D.songs.filter(s => (D.series['Epic 100'] || []).length && (D.series['Epic 100'] || []).every(i => s.x[i]));
+    const mightyEver = D.songs.filter(s => (D.series['Mighty 100'] || []).length && (D.series['Mighty 100'] || []).every(i => s.x[i]));
+    const everAll = Array.from(new Map([...epicEver, ...mightyEver].map(s => [s.id, s])).values());
     $('view').innerHTML = `
+      ${everAll.length ? `<div class="toolbar" style="margin-bottom:14px;"><span class="mono">${everAll.length} evergreens</span>${regExport('evergreens', 'Epic & Mighty Evergreens', everAll)}</div>` : ''}
       <section class="grid-2">${block('Epic 100')}${block('Mighty 100')}</section>
       <section class="sec"><div class="sec-head"><div><h2>Langste reeksen</h2><p class="sec-lead">Het grootste aantal edities op rij in dezelfde reeks.</p></div></div>
         <div class="card card-flush"><div class="table-wrap"><table class="clean">
@@ -438,7 +451,7 @@
       </section>` : ''}
 
       <section class="sec">
-        <div class="sec-head"><div><h2>Alle #1-nummers op een rij</h2><p class="sec-lead">Gerangschikt op aantal keer #1, met alle gewonnen edities.</p></div></div>
+        <div class="sec-head"><div><h2>Alle #1-nummers op een rij</h2><p class="sec-lead">Gerangschikt op aantal keer #1, met alle gewonnen edities.</p></div>${regExport('no1', 'Alle #1-nummers (Epic & Mighty)', songLeaders.map(x => x.s))}</div>
         <div class="card card-flush"><div class="table-wrap"><table class="clean">
           <thead><tr><th class="num">× #1</th><th>Artiest</th><th>Nummer</th><th class="num">Epic Rank</th><th>Gewonnen lijsten</th></tr></thead>
           <tbody>${songLeaders.map(item => {
@@ -478,7 +491,16 @@
   }
 
   /* ---------- router ---------- */
-  const VIEWS = { lijsten: viewLijsten, nummer: viewNummer, ultiem: viewUltiem, nummers1: viewNummers1, artiesten: viewArtiesten, vergelijk: viewVergelijk, evergreens: viewEvergreens };
+  const VIEWS = {
+    lijsten: viewLijsten,
+    nummer: viewNummer,
+    ultiem: viewUltiem,
+    nummers1: viewNummers1,
+    artiesten: viewArtiesten,
+    vergelijk: viewVergelijk,
+    evergreens: viewEvergreens,
+    beheer: (arg) => window.MusicAdmin && window.MusicAdmin.renderBeheer(arg)
+  };
   function route() {
     const [name, a, b] = (location.hash.replace(/^#/, '') || 'lijsten').split('/');
     const view = VIEWS[name] ? name : 'lijsten';
@@ -488,6 +510,12 @@
   }
 
   document.addEventListener('click', e => {
+    const expBtn = e.target.closest('[data-exp-btn]');
+    if (expBtn && window.MusicAdmin) {
+      const cfg = EXP_LISTS[expBtn.dataset.expKey];
+      if (cfg) window.MusicAdmin.openExport(cfg.title, cfg.tracks, expBtn.dataset.expBtn);
+      return;
+    }
     const tab = e.target.closest('.tab');
     if (tab) { UI.showAll = false; location.hash = tab.dataset.view; return; }
     if (e.target.closest('a')) return;
@@ -497,6 +525,16 @@
     else if (row.dataset.list !== undefined) location.hash = `lijsten/${row.dataset.list}`;
     else location.hash = `artiesten/${encodeURIComponent(row.dataset.artist)}`;
   });
+
+  window.MusicApp = {
+    data: D,
+    reload: async () => {
+      Api.clearCache();
+      prepare(await Api.get('epic', { fresh: true }));
+      $('lead').textContent = `${Fmt.int(D.charted.length)} genoteerde nummers in ${D.lists.length} lijsten, live uit Google Sheets.`;
+      route();
+    }
+  };
 
   window.addEventListener('hashchange', route);
   Api.boot(async () => {
