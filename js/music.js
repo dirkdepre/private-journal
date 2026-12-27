@@ -499,6 +499,7 @@
     artiesten: viewArtiesten,
     vergelijk: viewVergelijk,
     evergreens: viewEvergreens,
+    maken: () => window.ListCreator && window.ListCreator.render(),
     beheer: (arg) => window.MusicAdmin && window.MusicAdmin.renderBeheer(arg)
   };
   function route() {

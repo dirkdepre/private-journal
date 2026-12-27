@@ -754,3 +754,83 @@ table.clean tr.row-warn td { background: #FDF9EF; }
 @media (max-width: 480px) {
   .target-bar { align-items: stretch; }
 }
+
+/* ---------- Music List Creator (Lijst maken) ---------- */
+.lc-config { margin-bottom: 16px; }
+.lc-config-grid { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; justify-content: space-between; }
+.lc-config-fields { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
+.lc-load-row {
+  display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+  margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border);
+}
+.lc-progress-strip {
+  display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; justify-content: space-between;
+  margin-top: 12px; font-size: 13px; color: var(--muted);
+}
+.lc-layout {
+  display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 18px; align-items: start;
+}
+.lc-side { display: flex; flex-direction: column; gap: 16px; position: sticky; top: 16px; }
+.lc-row {
+  display: grid; grid-template-columns: 56px minmax(0, 1fr) auto; gap: 10px;
+  align-items: center; padding: 8px 12px; border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+.lc-row:last-child { border-bottom: none; }
+.lc-row.is-empty { background: var(--tint); }
+.lc-row:hover { background: #FDFCF9; }
+.lc-rank-input {
+  width: 54px; padding: 5px 6px; text-align: center;
+  font-family: "Fraunces", Georgia, serif; font-weight: 600; font-size: 15px;
+  border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--ink);
+}
+.lc-rank-input:focus { outline: 2px solid var(--dirk); outline-offset: 1px; border-color: var(--dirk); }
+.lc-track-cell { min-width: 0; position: relative; }
+.lc-track-main { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; min-width: 0; }
+.lc-track-title { font-weight: 600; font-size: 14px; color: var(--ink); cursor: pointer; }
+.lc-track-title:hover { color: var(--dirk); text-decoration: underline; }
+.lc-track-meta { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; margin-top: 2px; font-size: 12px; color: var(--soft); }
+.lc-actions { display: inline-flex; gap: 3px; align-items: center; }
+.lc-icon-btn {
+  width: 26px; height: 26px; border-radius: 6px; border: 1px solid var(--border);
+  background: var(--surface); color: var(--muted); font-size: 11px; line-height: 1;
+  cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
+}
+.lc-icon-btn:hover { background: var(--warm); color: var(--ink); border-color: var(--border-strong); }
+.lc-icon-btn:disabled { opacity: 0.35; cursor: not-allowed; }
+.lc-icon-btn.danger:hover { background: #FBF1EF; color: #9E3122; border-color: #E8C5BD; }
+.lc-ac-wrap { position: relative; width: 100%; }
+.lc-ac-list {
+  position: absolute; z-index: 30; top: calc(100% + 4px); left: 0; right: 0;
+  background: var(--surface); border: 1px solid var(--border-strong); border-radius: 10px;
+  box-shadow: 0 12px 30px rgba(25, 24, 22, 0.14); max-height: 290px; overflow-y: auto;
+}
+.lc-ac-item {
+  padding: 8px 11px; cursor: pointer; border-bottom: 1px solid var(--border);
+  font-size: 13.2px; display: flex; justify-content: space-between; align-items: center; gap: 8px;
+}
+.lc-ac-item:last-child { border-bottom: none; }
+.lc-ac-item:hover, .lc-ac-item.hl { background: var(--dirk-soft); }
+.lc-ac-item .sub { color: var(--soft); font-size: 12px; }
+.lc-ac-item.is-custom { background: var(--tint); color: var(--dirk); font-weight: 600; }
+.lc-cand-list { display: flex; flex-direction: column; gap: 8px; max-height: 420px; overflow-y: auto; padding-right: 2px; }
+.lc-cand {
+  background: var(--tint); border: 1px solid var(--border); border-radius: 10px; padding: 9px 11px;
+}
+.lc-cand-title { font-weight: 600; font-size: 13.4px; color: var(--ink); line-height: 1.3; }
+.lc-cand-sub { font-size: 12px; color: var(--soft); margin-top: 1px; }
+.lc-cand-controls { display: flex; gap: 5px; align-items: center; margin-top: 8px; flex-wrap: wrap; }
+.lc-cand-rank {
+  width: 50px; padding: 4px 6px; font-size: 12.5px; text-align: center;
+  border: 1px solid var(--border); border-radius: 6px; background: var(--surface);
+}
+.lc-quick-row { display: flex; gap: 8px; align-items: flex-end; margin-top: 10px; flex-wrap: wrap; }
+
+@media (max-width: 900px) {
+  .lc-layout { grid-template-columns: 1fr; }
+  .lc-side { position: static; order: -1; }
+}
+@media (max-width: 520px) {
+  .lc-row { grid-template-columns: 48px minmax(0, 1fr); gap: 8px; }
+  .lc-actions { grid-column: 1 / -1; justify-content: flex-end; }
+}
