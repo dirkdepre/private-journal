@@ -13,9 +13,11 @@
     impRows: [],
     impBusy: false,
     metaScope: 'top100',
+    metaSource: 'tijdloze',
     metaRows: [],
     metaLoaded: false,
     metaBusy: false,
+    metaProgress: '',
     dupDismissed: new Set(),
     conns: null,
     toastTimer: null
@@ -41,12 +43,18 @@
       .trim();
   }
 
+  function isLiveVersion(title) {
+    if (window.Tijdloze && window.Tijdloze.isLiveVersion) return window.Tijdloze.isLiveVersion(title);
+    return /(\([^)]*\blive\b[^)]*\)|\[[^\]]*\blive\b[^\]]*\]|\s-\s*[^-]*\blive\b|\blive\s+(?:at|in|from|op|uit|on|version)\b|\bunplugged\b)/i.test(String(title || ''));
+  }
+
   function fuzzyCore(s) {
+    // Live-versies ((live), [live], - live, unplugged) worden NOOIT gestript zodat ze apart blijven van studio-albums.
     return norm(String(s || '')
       .replace(/^the\s+/i, '')
-      .replace(/\s*[\(\[][^)\]]*(remaster|live|edit|version|mono|stereo|deluxe|bonus|anniversary|feat\.?|ft\.?)[^)\]]*[\)\]]/ig, '')
+      .replace(/\s*[\(\[][^)\]]*(remaster|edit|version|mono|stereo|deluxe|bonus|anniversary|feat\.?|ft\.?)[^)\]]*[\)\]]/ig, '')
       .replace(/\s*-\s*\d{4}\s*remaster.*$/i, '')
-      .replace(/\s*-\s*(remastered|live|radio edit|single version).*$/i, '')
+      .replace(/\s*-\s*(remastered|radio edit|single version).*$/i, '')
     );
   }
 
@@ -55,10 +63,11 @@
     const exactMap = new Map();
     const fuzzyMap = new Map();
     songs.forEach(s => {
-      const ek = norm(s.a) + '||' + norm(s.s);
+      const tag = isLiveVersion(s.s) ? '||LIVE' : '||STUDIO';
+      const ek = norm(s.a) + '||' + norm(s.s) + tag;
       if (!exactMap.has(ek)) exactMap.set(ek, s);
-      const fk = fuzzyCore(s.a) + '||' + fuzzyCore(s.s);
-      if (fk !== '||' && !fuzzyMap.has(fk)) fuzzyMap.set(fk, s);
+      const fk = fuzzyCore(s.a) + '||' + fuzzyCore(s.s) + tag;
+      if (fk !== '||' + tag && !fuzzyMap.has(fk)) fuzzyMap.set(fk, s);
     });
     return { songs, exactMap, fuzzyMap };
   }
@@ -180,12 +189,14 @@
 
   function matchTrackInCatalog(track, index) {
     const { exactMap, fuzzyMap } = index || buildCatalogIndex();
-    const ek = norm(track.artist) + '||' + norm(track.song);
+    const tLive = isLiveVersion(track.song);
+    const tag = tLive ? '||LIVE' : '||STUDIO';
+    const ek = norm(track.artist) + '||' + norm(track.song) + tag;
     const exact = exactMap.get(ek);
-    if (exact) return { type: 'exact', match: exact };
-    const fk = fuzzyCore(track.artist) + '||' + fuzzyCore(track.song);
+    if (exact && isLiveVersion(exact.s) === tLive) return { type: 'exact', match: exact };
+    const fk = fuzzyCore(track.artist) + '||' + fuzzyCore(track.song) + tag;
     const near = fuzzyMap.get(fk);
-    if (near) return { type: 'near', match: near };
+    if (near && isLiveVersion(near.s) === tLive) return { type: 'near', match: near };
     return { type: 'new', match: null };
   }
 
@@ -213,8 +224,10 @@
     const groups = new Map();
     songs.forEach(s => {
       if (!s.row) return;
-      const key = fuzzyCore(s.a) + '||' + fuzzyCore(s.s);
-      if (key === '||') return;
+      const liveTag = isLiveVersion(s.s) ? '||LIVE' : '||STUDIO';
+      const baseKey = fuzzyCore(s.a) + '||' + fuzzyCore(s.s);
+      if (baseKey === '||') return;
+      const key = baseKey + liveTag;
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key).push(s);
     });
@@ -233,6 +246,8 @@
       const keep = sorted[0];
       for (let i = 1; i < sorted.length; i++) {
         const drop = sorted[i];
+        // Harde regel: merge NOOIT een (live)-versie met een studio/album-versie!
+        if (isLiveVersion(keep.s) !== isLiveVersion(drop.s)) continue;
         const pid = `${keep.row}_${drop.row}`;
         if (ST.dupDismissed.has(pid)) continue;
         pairs.push({ id: pid, keep, drop });
@@ -370,14 +385,19 @@
     const songs = (window.MusicApp && window.MusicApp.data && window.MusicApp.data.songs) || [];
     const missAlb = songs.filter(s => !s.al).length;
     const missYr = songs.filter(s => !s.y).length;
+    const tzReady = (window.Tijdloze && window.Tijdloze.findMissingMetadata)
+      ? window.Tijdloze.findMissingMetadata(songs, 'all').length
+      : 0;
     const selCount = ST.metaRows.filter(r => r.checked && !r.done).length;
+    const visibleMeta = ST.metaRows.slice(0, 200);
+    const allChecked = ST.metaRows.length > 0 && ST.metaRows.every(r => r.done || r.checked);
 
     return `
       <section class="grid-4" style="margin-bottom:18px;">
         <div class="kpi"><div class="kpi-label">Catalogus</div><div class="kpi-val accent">${Fmt.int(songs.length)}</div><div class="kpi-sub">Nummers in Epic 100</div></div>
         <div class="kpi"><div class="kpi-label">Zonder Album</div><div class="kpi-val" style="color:#7A5C17;">${Fmt.int(missAlb)}</div><div class="kpi-sub">Lege Album-cel</div></div>
         <div class="kpi"><div class="kpi-label">Zonder Jaar</div><div class="kpi-val" style="color:#7A5C17;">${Fmt.int(missYr)}</div><div class="kpi-sub">Lege Jaar-cel</div></div>
-        <div class="kpi"><div class="kpi-label">Bron</div><div class="kpi-val small">iTunes Search API</div><div class="kpi-sub">Studioalbums eerst</div></div>
+        <div class="kpi"><div class="kpi-label">Direct via Tijdloze</div><div class="kpi-val accent">${Fmt.int(tzReady)}</div><div class="kpi-sub">Rijen direct aanvulbaar</div></div>
       </section>
 
       <div class="card" style="margin-bottom:16px;">
@@ -387,11 +407,12 @@
             <select class="select" id="meta-scope">
               <option value="top100" ${ST.metaScope === 'top100' ? 'selected' : ''}>Top 100 / hoogste Epic Rank</option>
               <option value="charted" ${ST.metaScope === 'charted' ? 'selected' : ''}>Alle genoteerde nummers</option>
-              <option value="all" ${ST.metaScope === 'all' ? 'selected' : ''}>Alle rijen (batch 20)</option>
+              <option value="all" ${ST.metaScope === 'all' ? 'selected' : ''}>Alle rijen (${Fmt.int(songs.length)})</option>
             </select>
-            <button class="btn btn-ghost" type="button" id="btn-meta-scan" ${ST.metaBusy ? 'disabled' : ''}>${ST.metaBusy ? 'Zoeken…' : 'Zoek ontbrekende metadata (batch 20)'}</button>
+            <button class="btn" type="button" id="btn-meta-tz" ${ST.metaBusy || !tzReady ? 'disabled' : ''}>Vul aan vanuit Tijdloze.rocks</button>
+            <button class="btn btn-ghost" type="button" id="btn-meta-scan" ${ST.metaBusy ? 'disabled' : ''}>${ST.metaBusy && ST.metaSource === 'itunes' ? 'Zoeken…' : 'Zoek overige via iTunes (batch 20)'}</button>
           </div>
-          <button class="btn" type="button" id="btn-meta-apply" ${selCount === 0 || ST.metaBusy ? 'disabled' : ''}>Pas geselecteerde updates toe (${selCount})</button>
+          <button class="btn" type="button" id="btn-meta-apply" ${selCount === 0 || ST.metaBusy ? 'disabled' : ''}>${ST.metaBusy && ST.metaProgress ? esc(ST.metaProgress) : `Pas geselecteerde updates toe (${Fmt.int(selCount)})`}</button>
         </div>
       </div>
 
@@ -400,22 +421,22 @@
       ${ST.metaRows.length ? `
         <div class="card card-flush"><div class="table-wrap"><table class="clean">
           <thead><tr>
-            <th style="width:36px;"><input type="checkbox" id="meta-check-all" style="accent-color:var(--dirk);" /></th>
+            <th style="width:36px;"><input type="checkbox" id="meta-check-all" ${allChecked ? 'checked' : ''} style="accent-color:var(--dirk);" /></th>
             <th>Artiest &amp; nummer</th>
             <th>Voorgesteld Album (bewerkbaar)</th>
             <th class="num" style="width:90px;">Jaar</th>
-            <th>Zekerheid</th>
+            <th>Bron / zekerheid</th>
           </tr></thead>
-          <tbody>${ST.metaRows.map((r, i) => `
+          <tbody>${visibleMeta.map((r, i) => `
             <tr class="${r.done ? 'row-done' : (r.warn ? 'row-warn' : '')}">
               <td>${r.done ? '✓' : `<input type="checkbox" data-mchk="${i}" ${r.checked ? 'checked' : ''} style="accent-color:var(--dirk);width:16px;height:16px;" />`}</td>
               <td><strong>${esc(r.song)}</strong><div class="muted">${esc(r.artist)} · rij ${r.row}</div></td>
               <td>${r.done ? esc(r.album) : `<input class="input compact" style="width:100%;min-width:160px;" data-malb="${i}" value="${esc(r.album)}" />`}</td>
               <td class="num">${r.done ? esc(r.year) : `<input class="input compact" style="width:68px;text-align:right;" data-myr="${i}" value="${esc(r.year)}" />`}</td>
               <td>${r.done ? '<span class="badge ok">✓ Bijgewerkt</span>' : `<span class="badge ${r.warn ? 'warn' : 'up'}">${esc(r.confidence)}</span>`}</td>
-            </tr>`).join('')}</tbody>
+            </tr>`).join('')}${ST.metaRows.length > 200 ? `<tr><td colspan="5" class="muted" style="text-align:center;padding:12px;">+ ${Fmt.int(ST.metaRows.length - 200)} extra geselecteerde rijen worden automatisch in batches van 500 meegenomen bij het toepassen (bestaande cellen blijven ongemoeid).</td></tr>` : ''}</tbody>
         </table></div></div>` : `
-        <div class="note-strip">Klik op <strong>Zoek ontbrekende metadata (batch 20)</strong> om direct studioalbum- en jaar-voorstellen op te halen via iTunes. Compilaties (zoals <em>Greatest Hits</em>) worden automatisch herkend en standaard uitgevinkt.</div>`}
+        <div class="note-strip">Klik op <strong>Vul aan vanuit Tijdloze.rocks</strong> om in één keer alle ontbrekende studioalbums en jaartallen uit de open data van Studio Brussel klaar te zetten (alleen lege cellen, live-versies blijven apart). Voor overige nummers kun je <strong>Zoek overige via iTunes (batch 20)</strong> gebruiken.</div>`}
     `;
   }
 
@@ -423,7 +444,8 @@
     const pairs = detectDuplicates();
     return `
       <div class="note-strip" style="margin-bottom:16px;">
-        <strong>${pairs.length} mogelijke dubbel${pairs.length === 1 ? '' : 's'} gevonden</strong> · <strong>Veilige merge (0 noteringen verloren):</strong> alle lijstnoteringen van de dubbele rij worden eerst overgezet naar de hoofdrij; pas daarna wordt de dubbele rij verwijderd.
+        <strong>${pairs.length} mogelijke dubbel${pairs.length === 1 ? '' : 's'} gevonden</strong> · <strong>Veilige merge (0 noteringen verloren):</strong> alle lijstnoteringen van de dubbele rij worden eerst overgezet naar de hoofdrij; pas daarna wordt de dubbele rij verwijderd.<br />
+        <strong>Live-regel actief:</strong> live-versies (<span class="inline-code">(live)</span>, <span class="inline-code">unplugged</span>, …) blijven altijd een aparte regel (o.a. voor <em>Live 'n' Loud</em>) en worden nooit gemerged met studio-albums.
       </div>
       ${pairs.length ? `<div style="display:flex;flex-direction:column;gap:14px;">${pairs.slice(0, 30).map(p => {
         const kc = songChartsSummary(p.keep);
@@ -596,6 +618,7 @@
 
     // Metadata events
     if ($('meta-scope')) $('meta-scope').addEventListener('change', e => { ST.metaScope = e.target.value; });
+    if ($('btn-meta-tz')) $('btn-meta-tz').addEventListener('click', scanTijdlozeMetadata);
     if ($('btn-meta-scan')) $('btn-meta-scan').addEventListener('click', scanMissingMetadata);
     if ($('btn-meta-apply')) $('btn-meta-apply').addEventListener('click', applyMetadataUpdates);
     if ($('meta-check-all')) $('meta-check-all').addEventListener('change', e => {
@@ -724,6 +747,25 @@
     }
   }
 
+  function scanTijdlozeMetadata() {
+    const songs = (window.MusicApp && window.MusicApp.data && window.MusicApp.data.songs) || [];
+    if (!window.Tijdloze || !window.Tijdloze.findMissingMetadata) {
+      toast('Tijdloze-dataset is nog niet geladen.');
+      return;
+    }
+    const rows = window.Tijdloze.findMissingMetadata(songs, ST.metaScope);
+    ST.metaSource = 'tijdloze';
+    ST.metaRows = rows;
+    renderBeheer('metadata');
+    if (!rows.length) {
+      toast('Alle Tijdloze-nummers in deze scope hebben al Album en Jaar!');
+    } else {
+      const albN = rows.filter(r => r.fillAlbum).length;
+      const yrN = rows.filter(r => r.fillYear).length;
+      toast(`${Fmt.int(rows.length)} rijen gevonden via Tijdloze.rocks (${Fmt.int(albN)} albums, ${Fmt.int(yrN)} jaren).`);
+    }
+  }
+
   async function scanMissingMetadata() {
     const songs = (window.MusicApp && window.MusicApp.data && window.MusicApp.data.songs) || [];
     let pool = songs.filter(s => s.row && (!s.al || !s.y));
@@ -732,7 +774,9 @@
     const batch = pool.slice(0, 20);
     if (!batch.length) { toast('Geen nummers met ontbrekend Album of Jaar in deze scope.'); return; }
 
+    ST.metaSource = 'itunes';
     ST.metaBusy = true;
+    ST.metaProgress = '';
     renderBeheer('metadata');
     try {
       const res = await Api.post({
@@ -752,21 +796,36 @@
   }
 
   async function applyMetadataUpdates() {
-    const updates = ST.metaRows.filter(r => r.checked && !r.done).map(r => ({
-      row: r.row, artist: r.artist, song: r.song, album: r.album, year: r.year
-    }));
-    if (!updates.length) return;
+    const selected = ST.metaRows.filter(r => r.checked && !r.done);
+    if (!selected.length) return;
+    const onlyEmpty = ST.metaSource === 'tijdloze';
+    const chunkSize = 500;
+    let totalApplied = 0;
+
     ST.metaBusy = true;
+    ST.metaProgress = `Opslaan 0 / ${Fmt.int(selected.length)}…`;
     renderBeheer('metadata');
     try {
-      const res = await Api.post({ action: 'musicApplyMetadata', updates });
-      if (!res.success) throw new Error(res.error || 'Toepassen mislukt');
-      ST.metaRows.forEach(r => { if (r.checked && !r.done) { r.done = true; r.checked = false; } });
+      for (let i = 0; i < selected.length; i += chunkSize) {
+        const chunkRows = selected.slice(i, i + chunkSize);
+        const updates = chunkRows.map(r => ({
+          row: r.row, artist: r.artist, song: r.song, album: r.album, year: r.year
+        }));
+        const res = await Api.post({ action: 'musicApplyMetadata', onlyEmpty, updates });
+        if (!res.success) throw new Error(res.error || 'Toepassen mislukt');
+        totalApplied += (res.applied || 0);
+        chunkRows.forEach(r => { r.done = true; r.checked = false; });
+        const doneN = Math.min(selected.length, i + chunkSize);
+        ST.metaProgress = `Opslaan ${Fmt.int(doneN)} / ${Fmt.int(selected.length)}…`;
+        if (doneN < selected.length) renderBeheer('metadata');
+      }
       ST.metaBusy = false;
-      toast(`${res.applied} rijen bijgewerkt in Epic 100!`);
+      ST.metaProgress = '';
+      toast(`${Fmt.int(totalApplied)} rijen bijgewerkt in Epic 100!`);
       await window.MusicApp.reload();
     } catch (e) {
       ST.metaBusy = false;
+      ST.metaProgress = '';
       renderBeheer('metadata');
       toast('Fout bij opslaan: ' + e.message);
     }
@@ -808,22 +867,51 @@
     $('exp-prog-label').textContent = `0 / ${EXP.tracks.length} gematcht…`;
 
     try {
-      const ids = [];
-      const missing = [];
-      for (let i = 0; i < EXP.tracks.length; i += batchSize) {
-        const slice = EXP.tracks.slice(i, i + batchSize).map((t, k) => ({ index: i + k, artist: t.artist, song: t.song }));
+      const resolvedByIdx = new Array(EXP.tracks.length).fill(null);
+      const pending = [];
+      const catIndex = buildCatalogIndex();
+      let preMatched = 0;
+
+      EXP.tracks.forEach((t, idx) => {
+        const hit = matchTrackInCatalog(t, catIndex);
+        const s = hit.match;
+        if (s && s.tz && isLiveVersion(t.song) === isLiveVersion(s.s)) {
+          const directKey = isSp
+            ? (s.tz.sp ? 'spotify:track:' + s.tz.sp : null)
+            : (s.tz.yt || null);
+          if (directKey) {
+            resolvedByIdx[idx] = directKey;
+            preMatched++;
+            return;
+          }
+        }
+        pending.push({ index: idx, artist: t.artist, song: t.song });
+      });
+
+      if (preMatched > 0) {
+        $('exp-prog-fill').style.width = Math.max(4, Math.round((preMatched / EXP.tracks.length) * 85)) + '%';
+        $('exp-prog-label').textContent = `${preMatched} / ${EXP.tracks.length} direct herkend via Tijdloze…`;
+      }
+
+      for (let i = 0; i < pending.length; i += batchSize) {
+        const slice = pending.slice(i, i + batchSize);
         const mRes = await Api.post({ action: isSp ? 'spotifyMatchBatch' : 'youtubeMatchBatch', tracks: slice });
         if (!mRes.success) throw new Error(mRes.error || 'Matchen mislukt');
         (mRes.matches || []).forEach(m => {
-          const orig = EXP.tracks[m.index] || {};
           const key = isSp ? m.uri : m.videoId;
-          if (key) ids.push(key);
-          else missing.push(`${orig.artist} — ${orig.song}`);
+          if (key) resolvedByIdx[m.index] = key;
         });
-        const done = Math.min(EXP.tracks.length, i + batchSize);
+        const done = preMatched + Math.min(pending.length, i + batchSize);
         $('exp-prog-fill').style.width = Math.round((done / EXP.tracks.length) * 85) + '%';
         $('exp-prog-label').textContent = `${done} / ${EXP.tracks.length} gematcht…`;
       }
+
+      const ids = [];
+      const missing = [];
+      EXP.tracks.forEach((orig, idx) => {
+        if (resolvedByIdx[idx]) ids.push(resolvedByIdx[idx]);
+        else missing.push(`${orig.artist} — ${orig.song}`);
+      });
 
       if (!ids.length) throw new Error('Geen enkele track gevonden.');
       $('exp-prog-label').textContent = `${ids.length} tracks opslaan in playlist…`;
@@ -863,5 +951,13 @@
   $('export-overlay').addEventListener('click', e => { if (e.target === $('export-overlay')) closeExport(); });
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('export-overlay').classList.contains('open')) closeExport(); });
 
-  window.MusicAdmin = { renderBeheer, openExport, readAndParseAppleMusicFile, buildCatalogIndex, matchTrackInCatalog };
+  window.MusicAdmin = {
+    renderBeheer,
+    openExport,
+    readAndParseAppleMusicFile,
+    buildCatalogIndex,
+    matchTrackInCatalog,
+    detectDuplicates,
+    isLiveVersion
+  };
 })();
