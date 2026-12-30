@@ -12,6 +12,13 @@
     impSrcLabel: '',
     impRows: [],
     impBusy: false,
+    extBusy: false,
+    extLog: '',
+    extTzTopOnly: false,
+    extTzAddNew: true,
+    extTzSyncTab: true,
+    extTzScope: 'missing',
+    extPresetAddNew: true,
     metaScope: 'top100',
     metaSource: 'tijdloze',
     metaRows: [],
@@ -265,6 +272,133 @@
       .slice(0, 6);
   }
 
+  const EXT_TIJDLOZE_YEARS = [
+    1987, 1988, 1990, 1991, 1992, 1993, 1994, 1995, 1996, 1997, 1998, 1999,
+    2000, 2001, 2002, 2003, 2004, 2005, 2006, 2007, 2008, 2009,
+    2010, 2011, 2012, 2013, 2014, 2015, 2016, 2017, 2018, 2019,
+    2020, 2021, 2022, 2023, 2024, 2025, 2026
+  ].map(String);
+
+  const EXT_PRESETS = [
+    {
+      id: 'willy1000',
+      title: 'Willy 1000',
+      source: 'hitdossier-online.nl',
+      series: 'Willy 1000',
+      years: ['2022', '2023', '2024', '2025', '2026'],
+      note: '1.000 nummers per jaar · telt niet mee in Epic Points.'
+    },
+    {
+      id: 'kink1500',
+      title: 'KINK 1500',
+      source: 'hitdossier-online.nl',
+      series: 'KINK 1500',
+      years: ['2019', '2020', '2021', '2022', '2023', '2024', '2025', '2026'],
+      note: '1.500 nummers per jaar (2012–2018 bestaan niet: Kink FM stopte in 2011 en herstartte in 2019).'
+    },
+    {
+      id: 'rollingstone500',
+      title: 'Rolling Stone Top 500',
+      source: 'hitdossier-online.nl',
+      series: 'Rolling Stone 500',
+      years: ['2004', '2010', '2021'],
+      note: '500 nummers per editie (2024 staat nog niet op hitdossier-online.nl).'
+    }
+  ];
+
+  function getExistingSeriesYears(seriesName) {
+    const lists = (window.MusicApp && window.MusicApp.data && window.MusicApp.data.lists) || [];
+    const set = new Set();
+    lists.forEach(l => {
+      if (l.series === seriesName && l.edition) set.add(String(l.edition));
+    });
+    return set;
+  }
+
+  function renderExternalListsHtml() {
+    const tzHave = getExistingSeriesYears('Tijdloze');
+    const tzMissing = EXT_TIJDLOZE_YEARS.filter(y => !tzHave.has(y));
+    const latestTz = EXT_TIJDLOZE_YEARS[EXT_TIJDLOZE_YEARS.length - 1];
+
+    const presetCards = EXT_PRESETS.map(p => {
+      const have = getExistingSeriesYears(p.series);
+      const missing = p.years.filter(y => !have.has(y));
+      return `
+        <div class="ext-card">
+          <div class="ext-card-head">
+            <div>
+              <h3>${esc(p.title)}</h3>
+              <span class="mono" style="font-size:10px;">${esc(p.source)}</span>
+            </div>
+            <span class="badge ${missing.length === 0 ? 'ok' : 'up'}">${have.size} / ${p.years.length} in Sheet</span>
+          </div>
+          <p class="muted" style="margin:6px 0 10px;font-size:12.5px;">${esc(p.note)}</p>
+          <div class="ext-year-pills">
+            ${p.years.map(y => `<span class="badge ${have.has(y) ? 'ok' : ''}" style="font-size:10px;">${have.has(y) ? '✓ ' : ''}${y}</span>`).join('')}
+          </div>
+          <div class="ext-card-actions">
+            <select class="select" data-ext-sel="${esc(p.id)}" style="font-size:12.5px;padding:6px 10px;">
+              <option value="missing">Alle ontbrekende (${missing.length})</option>
+              ${p.years.slice().reverse().map(y => `<option value="${y}">${y}${have.has(y) ? ' (bijwerken)' : ''}</option>`).join('')}
+            </select>
+            <button class="btn btn-sm" type="button" data-ext-run="${esc(p.id)}" ${ST.extBusy ? 'disabled' : ''}>Toevoegen</button>
+          </div>
+        </div>`;
+    }).join('');
+
+    return `
+      <div class="ext-stack">
+        <div class="ext-card">
+          <div class="ext-card-head">
+            <div>
+              <h3>De Tijdloze (StuBru · 1987–2026)</h3>
+              <span class="mono" style="font-size:10px;">tijdloze.rocks/data/tijdloze.tsv</span>
+            </div>
+            <span class="badge ${tzMissing.length === 0 ? 'ok' : 'up'}">${tzHave.size} / ${EXT_TIJDLOZE_YEARS.length} in Sheet</span>
+          </div>
+          <p class="muted" style="margin:6px 0 10px;font-size:13px;">Voegt elk Tijdloze-jaar toe als aparte kolom in <strong>Epic 100</strong> (bv. <span class="inline-code">2026 Tijdloze</span> — telt <strong>niet</strong> mee voor Epic Points). Live-versies blijven strikt apart van studio-albums.</p>
+          <div class="ext-checks">
+            <label><input type="checkbox" id="ext-tz-full" ${!ST.extTzTopOnly ? 'checked' : ''} /> Volledige Countdown (#1–#2026)</label>
+            <label><input type="checkbox" id="ext-tz-new" ${ST.extTzAddNew ? 'checked' : ''} /> Ontbrekende nummers als nieuwe rijen toevoegen</label>
+            <label><input type="checkbox" id="ext-tz-tab" ${ST.extTzSyncTab ? 'checked' : ''} /> Ook tabblad <em>Tijdloze StuBru</em> bijwerken t/m ${latestTz}</label>
+          </div>
+          <div class="ext-card-actions" style="margin-top:12px;">
+            <select class="select" id="ext-tz-scope">
+              <option value="missing" ${ST.extTzScope === 'missing' ? 'selected' : ''}>Alle ontbrekende jaren (${tzMissing.length})</option>
+              <option value="all" ${ST.extTzScope === 'all' ? 'selected' : ''}>Alle 39 jaren (verversen)</option>
+              ${EXT_TIJDLOZE_YEARS.slice().reverse().map(y => `<option value="${y}" ${ST.extTzScope === y ? 'selected' : ''}>Alleen ${y}${tzHave.has(y) ? ' (bijwerken)' : ''}</option>`).join('')}
+            </select>
+            <button class="btn" type="button" id="btn-ext-tz" ${ST.extBusy ? 'disabled' : ''}>${ST.extBusy ? 'Importeren…' : 'Importeer Tijdloze naar Sheet'}</button>
+          </div>
+        </div>
+
+        <div class="ext-grid">
+          ${presetCards}
+        </div>
+
+        <div class="ext-card">
+          <div class="ext-card-head">
+            <div>
+              <h3>Vrije HitDossier-lijst (URL)</h3>
+              <span class="mono" style="font-size:10px;">Voor toekomstige edities of andere lijsten (bv. 2027 Willy 1000)</span>
+            </div>
+            <label style="font-size:12.5px;color:var(--muted);display:inline-flex;align-items:center;gap:6px;cursor:pointer;">
+              <input type="checkbox" id="ext-preset-new" ${ST.extPresetAddNew ? 'checked' : ''} style="accent-color:var(--dirk);" /> Nieuwe nummers toevoegen
+            </label>
+          </div>
+          <div class="filters" style="width:100%;margin-top:8px;">
+            <input class="input" id="in-hd-url" style="flex:2;min-width:220px;" type="url" placeholder="https://www.hitdossier-online.nl/..." />
+            <input class="input" id="in-hd-name" style="flex:1;min-width:160px;" type="text" placeholder="Kolomnaam (bv. 2027 Willy 1000)" />
+            <button class="btn btn-ghost btn-sm" type="button" id="btn-hd-preview" ${ST.extBusy ? 'disabled' : ''}>Preview</button>
+            <button class="btn btn-sm" type="button" id="btn-hd-commit" ${ST.extBusy ? 'disabled' : ''}>Direct toevoegen</button>
+          </div>
+        </div>
+
+        ${ST.extLog ? `<div class="note-strip" id="ext-log">${esc(ST.extLog)}</div>` : ''}
+      </div>
+    `;
+  }
+
   /* ---------- Render Subtabs ---------- */
   function renderImportHtml() {
     const exactN = ST.impRows.filter(r => r.type === 'exact').length;
@@ -284,12 +418,13 @@
         <div class="sec-head" style="margin-bottom:12px;">
           <div>
             <h2>Nieuwe lijst importeren in Epic 100</h2>
-            <p class="sec-lead">Sleep een Apple Music-export binnen of plak een playlist-URL van Spotify / YouTube Music.</p>
+            <p class="sec-lead">Sleep een Apple Music-export binnen, plak een playlist-URL, of voeg externe hitlijsten toe.</p>
           </div>
           <div class="pill-row">
             <button class="pill ${ST.src === 'apple' ? 'active' : ''}" type="button" data-src="apple">Apple Music (.xml / .txt)</button>
             <button class="pill ${ST.src === 'spotify' ? 'active' : ''}" type="button" data-src="spotify">Spotify URL</button>
             <button class="pill ${ST.src === 'youtube' ? 'active' : ''}" type="button" data-src="youtube">YouTube Music URL</button>
+            <button class="pill ${ST.src === 'external' ? 'active' : ''}" type="button" data-src="external">Externe lijsten</button>
           </div>
         </div>
 
@@ -317,6 +452,10 @@
             <button class="btn btn-yt" type="button" id="btn-fetch-yt">Ophalen</button>
           </div>
           <p class="muted" style="margin:8px 0 0;">Gebruikt YouTube Data API v3 onder jouw Google-account.</p>
+        </div>
+
+        <div id="src-external" ${ST.src !== 'external' ? 'hidden' : ''}>
+          ${renderExternalListsHtml()}
         </div>
 
         ${ST.impRows.length ? `
@@ -607,6 +746,19 @@
     }
     if ($('btn-fetch-sp')) $('btn-fetch-sp').addEventListener('click', () => fetchRemotePlaylist('spotify', $('in-sp-url').value));
     if ($('btn-fetch-yt')) $('btn-fetch-yt').addEventListener('click', () => fetchRemotePlaylist('youtube', $('in-yt-url').value));
+
+    // External lists events
+    if ($('ext-tz-full')) $('ext-tz-full').addEventListener('change', e => { ST.extTzTopOnly = !e.target.checked; });
+    if ($('ext-tz-new')) $('ext-tz-new').addEventListener('change', e => { ST.extTzAddNew = e.target.checked; });
+    if ($('ext-tz-tab')) $('ext-tz-tab').addEventListener('change', e => { ST.extTzSyncTab = e.target.checked; });
+    if ($('ext-tz-scope')) $('ext-tz-scope').addEventListener('change', e => { ST.extTzScope = e.target.value; });
+    if ($('ext-preset-new')) $('ext-preset-new').addEventListener('change', e => { ST.extPresetAddNew = e.target.checked; });
+    if ($('btn-ext-tz')) $('btn-ext-tz').addEventListener('click', importTijdlozeExternal);
+    document.querySelectorAll('[data-ext-run]').forEach(btn => {
+      btn.addEventListener('click', () => importHitDossierPreset(btn.dataset.extRun));
+    });
+    if ($('btn-hd-preview')) $('btn-hd-preview').addEventListener('click', () => fetchCustomHitDossier(false));
+    if ($('btn-hd-commit')) $('btn-hd-commit').addEventListener('click', () => fetchCustomHitDossier(true));
     document.querySelectorAll('[data-if]').forEach(b => b.addEventListener('click', () => { ST.impFilter = b.dataset.if; renderBeheer('import'); }));
     document.querySelectorAll('[data-tog-match]').forEach(b => b.addEventListener('click', () => {
       const r = ST.impRows[Number(b.dataset.togMatch)];
@@ -688,11 +840,146 @@
     });
   }
 
+  async function importTijdlozeExternal() {
+    const have = getExistingSeriesYears('Tijdloze');
+    let years = [];
+    if (ST.extTzScope === 'missing') years = EXT_TIJDLOZE_YEARS.filter(y => !have.has(y));
+    else if (ST.extTzScope === 'all') years = EXT_TIJDLOZE_YEARS.slice();
+    else years = [ST.extTzScope];
+
+    if (!years.length) {
+      toast('Alle Tijdloze-jaren staan al in Epic 100!');
+      return;
+    }
+
+    ST.extBusy = true;
+    const chunkSize = 10;
+    let totalLists = 0;
+    let totalAdded = 0;
+    let totalMatched = 0;
+    try {
+      for (let i = 0; i < years.length; i += chunkSize) {
+        const chunk = years.slice(i, i + chunkSize);
+        ST.extLog = `De Tijdloze importeren: jaren ${chunk[0]}–${chunk[chunk.length - 1]} (${i}/${years.length})…`;
+        renderBeheer('import');
+        const res = await Api.post({
+          action: 'musicFetchExternalList',
+          source: 'tijdloze',
+          years: chunk,
+          topOnly: ST.extTzTopOnly,
+          addNewRows: ST.extTzAddNew,
+          syncTab: i === 0 && ST.extTzSyncTab,
+          commit: true
+        });
+        if (!res.success) throw new Error(res.error || 'Import mislukt');
+        totalLists += res.listsImported || 0;
+        totalAdded += res.addedRows || 0;
+        totalMatched += res.matchedCells || 0;
+      }
+      ST.extLog = `✓ De Tijdloze klaar: ${totalLists} kolommen bijgewerkt (${Fmt.int(totalMatched)} bestaande matches, ${Fmt.int(totalAdded)} nieuwe rijen).`;
+      ST.extBusy = false;
+      toast(`✓ ${totalLists} Tijdloze-jaren toegevoegd!`);
+      await window.MusicApp.reload();
+    } catch (e) {
+      ST.extLog = 'Fout bij Tijdloze-import: ' + e.message;
+      ST.extBusy = false;
+      renderBeheer('import');
+      toast('Fout: ' + e.message);
+    }
+  }
+
+  async function importHitDossierPreset(presetId) {
+    const preset = EXT_PRESETS.find(p => p.id === presetId);
+    if (!preset) return;
+    const sel = document.querySelector(`[data-ext-sel="${presetId}"]`);
+    const choice = sel ? sel.value : 'missing';
+    const have = getExistingSeriesYears(preset.series);
+    const years = choice === 'missing' ? preset.years.filter(y => !have.has(y)) : [choice];
+    if (!years.length) {
+      toast(`Alle edities van ${preset.title} staan al in Epic 100!`);
+      return;
+    }
+
+    ST.extBusy = true;
+    let done = 0;
+    let totalAdded = 0;
+    let totalMatched = 0;
+    try {
+      for (const yr of years) {
+        ST.extLog = `${preset.title} ${yr} ophalen en opslaan (${done}/${years.length})…`;
+        renderBeheer('import');
+        const res = await Api.post({
+          action: 'musicFetchExternalList',
+          source: 'hitdossier',
+          preset: preset.id,
+          year: yr,
+          addNewRows: ST.extPresetAddNew,
+          commit: true
+        });
+        if (!res.success) throw new Error(`${preset.title} ${yr}: ${res.error || 'mislukt'}`);
+        done++;
+        totalAdded += res.addedRows || 0;
+        totalMatched += res.matchedCells || 0;
+      }
+      ST.extLog = `✓ ${preset.title} klaar: ${done} kolom(men) opgeslagen (${Fmt.int(totalMatched)} bestaande matches, ${Fmt.int(totalAdded)} nieuwe rijen).`;
+      ST.extBusy = false;
+      toast(`✓ ${preset.title}: ${done} editie(s) toegevoegd!`);
+      await window.MusicApp.reload();
+    } catch (e) {
+      ST.extLog = 'Fout: ' + e.message;
+      ST.extBusy = false;
+      renderBeheer('import');
+      toast('Fout: ' + e.message);
+    }
+  }
+
+  async function fetchCustomHitDossier(commit) {
+    const url = ($('in-hd-url') && $('in-hd-url').value || '').trim();
+    const listName = ($('in-hd-name') && $('in-hd-name').value || '').trim();
+    if (!url) { toast('Plak eerst een geldige hitdossier-online.nl URL.'); return; }
+    ST.extBusy = true;
+    ST.extLog = commit ? 'Lijst ophalen en rechtstreeks opslaan…' : 'Lijst ophalen voor preview…';
+    renderBeheer('import');
+    try {
+      const res = await Api.post({
+        action: 'musicFetchExternalList',
+        source: 'hitdossier',
+        url,
+        listName,
+        addNewRows: ST.extPresetAddNew,
+        commit
+      });
+      if (!res.success) throw new Error(res.error || 'Ophalen mislukt');
+      ST.extBusy = false;
+      if (commit) {
+        ST.extLog = `✓ Opgeslagen: "${listName || 'Externe lijst'}" (${Fmt.int(res.matchedCells)} matches, ${Fmt.int(res.addedRows)} nieuw).`;
+        toast('Externe lijst opgeslagen in Epic 100!');
+        await window.MusicApp.reload();
+      } else {
+        ST.extLog = '';
+        matchIncomingTracks(res.tracks || [], `HitDossier: ${res.listName}`, res.listName);
+        toast(`${(res.tracks || []).length} nummers opgehaald uit "${res.listName}"`);
+      }
+    } catch (e) {
+      ST.extLog = 'Fout: ' + e.message;
+      ST.extBusy = false;
+      renderBeheer('import');
+      toast('Fout: ' + e.message);
+    }
+  }
+
   async function handleImportFile(file) {
     if (!file) return;
     try {
       const tracks = await readAndParseAppleMusicFile(file);
       if (!tracks.length) {
+        const preview = await decodeTextFile(file);
+        if (/position\d{4}/i.test(preview.slice(0, 1200))) {
+          ST.src = 'external';
+          renderBeheer('import');
+          toast('Dit is een multi-jaar Tijdloze TSV! Gebruik het tabblad "Externe lijsten" om alle jaren in 1 klik toe te voegen.');
+          return;
+        }
         toast('Geen nummers herkend. Gebruik een Apple Music .xml of .txt export.');
         return;
       }
