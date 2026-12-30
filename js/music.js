@@ -3,7 +3,7 @@
   const { esc } = Fmt;
   const $ = (id) => document.getElementById(id);
   const D = { lists: [], songs: [], points: {}, series: {} };
-  const UI = { showAll: false, includeExt: false };
+  const UI = { showAll: false, includeExt: false, ultMode: 'epic' };
   const EXT_SERIES = new Set(['Tijdloze', 'Willy 1000', 'KINK 1500', 'Rolling Stone 500']);
 
   /* ---------- data ---------- */
@@ -18,6 +18,35 @@
     if (l.series === 'Epic 100' || l.series === 'Mighty 100') return `${l.series} ${l.edition}`;
     return l.name;
   }
+  function calcUltimateFallback(songs) {
+    // Gebruik Sheet-waarden (uc/up/ur) als die er zijn; bereken anders exact volgens dezelfde regel client-side
+    const hasSheetUlt = songs.some(s => s.up !== undefined && s.up > 0);
+    if (!hasSheetUlt) {
+      songs.forEach(s => {
+        const vals = Object.values(s.x || {});
+        let sum = 0;
+        let cnt = 0;
+        for (let i = 0; i < vals.length; i++) {
+          const rk = vals[i];
+          if (rk > 0) {
+            cnt++;
+            sum += rk <= 100 ? (101 - rk) : (Math.round((100 / rk) * 1000) / 1000);
+          }
+        }
+        s.uc = cnt;
+        s.up = Math.round(sum * 1000) / 1000;
+      });
+      const ranked = songs.filter(s => s.up > 0).sort((a, b) => b.up - a.up);
+      let prevPts = null;
+      let prevRank = 0;
+      ranked.forEach((s, idx) => {
+        if (prevPts !== null && s.up === prevPts) s.ur = prevRank;
+        else { s.ur = idx + 1; prevRank = idx + 1; prevPts = s.up; }
+      });
+    }
+    return songs.filter(s => (s.up || 0) > 0).sort((a, b) => (b.up - a.up) || ((a.ur || 999999) - (b.ur || 999999)));
+  }
+
   function prepare(raw) {
     D.points = raw.points || {};
     D.sheetUrl = raw.sheetUrl || 'https://docs.google.com/spreadsheets/d/102RTnBmc_twW9coGoataHJwRy-LMGaeC1DiO2kXVLVo/edit';
@@ -26,7 +55,12 @@
       const ext = isExternalList({ ...l, series: sr });
       return { ...l, idx, series: sr, isExternal: ext, label: editionLabel({ ...l, series: sr }), entries: [] };
     });
-    D.songs = raw.songs.map((s, id) => ({ id, row: s.row || 0, a: s.a, s: s.s, al: s.al || '', y: s.y || '', c: s.c || 0, p: s.p || 0, r: s.r || 0, x: s.x || {} }));
+    D.songs = raw.songs.map((s, id) => ({
+      id, row: s.row || 0, a: s.a, s: s.s, al: s.al || '', y: s.y || '',
+      c: s.c || 0, p: s.p || 0, r: s.r || 0,
+      uc: s.uc, up: s.up, ur: s.ur,
+      x: s.x || {}
+    }));
     D.songs.forEach(s => Object.entries(s.x).forEach(([li, rk]) => D.lists[li] && D.lists[li].entries.push({ id: s.id, rank: rk })));
     D.lists.forEach(l => l.entries.sort((a, b) => a.rank - b.rank));
     D.series = {};
@@ -43,6 +77,7 @@
     D.personalCharted = D.songs.filter(s => s.p > 0 || Object.keys(s.x).some(li => D.lists[li] && !D.lists[li].isExternal));
     D.charted = D.songs.filter(s => s.p > 0 || Object.keys(s.x).length);
     D.ultimate = D.songs.filter(s => s.p > 0).sort((a, b) => b.p - a.p || a.r - b.r);
+    D.ultimateAll = calcUltimateFallback(D.songs);
   }
   const activeLists = () => UI.includeExt ? D.lists : D.personalLists;
   const activeCharted = () => UI.includeExt ? D.charted : D.personalCharted;
@@ -130,8 +165,13 @@
       <section class="sec">
         <div class="sec-head"><div><h2>${esc(l.label)}</h2><p class="sec-lead">Klik op een nummer voor het volledige verloop.</p></div></div>
         <div class="card card-flush"><div class="table-wrap"><table class="clean">
-          <thead><tr><th class="num">#</th><th>Beweging</th><th>Artiest</th><th>Nummer</th><th class="num">Epic Rank</th><th class="num">Epic Points</th></tr></thead>
-          <tbody>${rows.map(e => { const s = song(e.id); return `<tr class="click" data-song="${s.id}"><td class="num"><span class="rank">${e.rank}</span></td><td>${movement(l, e)}</td><td>${esc(s.a)}</td><td>${songCell(s)}</td><td class="num">${s.r && s.p ? '#' + s.r : '—'}</td><td class="num">${s.p ? Fmt.int(s.p) : '—'}</td></tr>`; }).join('')}</tbody>
+          <thead><tr><th class="num">#</th><th>Beweging</th><th>Artiest</th><th>Nummer</th><th class="num">${l.isExternal ? 'Ultimate Rank' : 'Epic Rank'}</th><th class="num">${l.isExternal ? 'Ultimate Points' : 'Epic Points'}</th></tr></thead>
+          <tbody>${rows.map(e => {
+            const s = song(e.id);
+            const rCell = l.isExternal ? (s.ur && s.up ? '#' + s.ur : '—') : (s.r && s.p ? '#' + s.r : '—');
+            const pCell = l.isExternal ? (s.up ? Fmt.dec(s.up, 3) : '—') : (s.p ? Fmt.int(s.p) : '—');
+            return `<tr class="click" data-song="${s.id}"><td class="num"><span class="rank">${e.rank}</span></td><td>${movement(l, e)}</td><td>${esc(s.a)}</td><td>${songCell(s)}</td><td class="num">${rCell}</td><td class="num">${pCell}</td></tr>`;
+          }).join('')}</tbody>
         </table></div>
         ${l.entries.length > 100 ? `<div class="pager"><span>${UI.showAll ? 'Alle' : 'Eerste 100 van'} ${l.entries.length} nummers</span><button class="btn btn-ghost" id="btn-all">${UI.showAll ? 'Toon top 100' : 'Toon alles'}</button></div>` : ''}</div>
       </section>
@@ -225,6 +265,9 @@
         ${kpi('Beste notering', best ? '#' + best.rk : '—', best ? esc(best.l.label) : '')}
       </section>
       <div class="kpi-strip">
+        <span>Ultimate Rank <strong>${s.ur && s.up ? '#' + s.ur : '—'}</strong></span>
+        <span>Ultimate Points <strong>${s.up ? Fmt.dec(s.up, 3) + ' pt' : '0'}</strong></span>
+        <span>Ultimate Count <strong>${s.uc ? Fmt.int(s.uc) + ' lijsten' : '—'}</strong></span>
         <span>Eerste notering <strong>${notes[0] ? esc(notes[0].l.label) : '—'}</strong></span>
         <span>Laatste notering <strong>${notes.length ? esc(notes[notes.length - 1].l.label) : '—'}</strong></span>
         <span>Langste reeks <strong>${st.len ? `${st.len} edities op rij in ${esc(st.series)} (${esc(st.from)} – ${esc(st.to)})` : '—'}</strong></span>
@@ -332,6 +375,50 @@
   }
 
   function viewUltiem() {
+    const modeToggle = `<div class="toolbar" style="margin-bottom:14px;"><div class="seg" role="tablist" aria-label="Scoremodus">
+      <button type="button" class="${UI.ultMode === 'epic' ? 'active' : ''}" data-ult-mode="epic">Epic 100 (eigen lijsten)</button>
+      <button type="button" class="${UI.ultMode === 'ultimate' ? 'active' : ''}" data-ult-mode="ultimate">Ultimate 100 (alle lijsten)</button>
+    </div></div>`;
+
+    if (UI.ultMode === 'ultimate') {
+      const listAll = D.ultimateAll || [];
+      const top = listAll.filter(s => (s.ur || 999999) <= 100);
+      const bubble = listAll.filter(s => (s.ur || 999999) > 100).slice(0, 20);
+      const cutoff = top.length ? top[top.length - 1].up : 0;
+      const gap12 = listAll.length > 1 ? Math.round((listAll[0].up - listAll[1].up) * 1000) / 1000 : 0;
+      const artists = new Set(top.map(s => s.a)).size;
+      const chartSet = [...top, ...bubble];
+      $('view').innerHTML = `
+        ${modeToggle}
+        <div class="note-strip"><strong>Hoe werkt Ultimate Points?</strong> Alle <strong>${D.lists.length}</strong> lijsten in je sheet tellen mee (eigen + Tijdloze, Willy 1000, KINK 1500, Rolling Stone 500). Posities <strong>#1–#100</strong> leveren 100 t/m 1 punt op; alles onder #100 levert <strong>100 / positie</strong> op (&lt; 1 punt, tot 3 decimalen — bv. #101 = 0,990 · #200 = 0,500 · #500 = 0,200 · #1000 = 0,100 · #2000 = 0,050).</div>
+        <section class="sec grid-4">
+          ${kpi('Grens Ultimate 100', Fmt.dec(cutoff, 3) + ' pt', 'punten van plaats 100', 'accent')}
+          ${kpi('Leider', top[0] ? esc(top[0].s) : '—', top[0] ? esc(top[0].a) : '', 'small')}
+          ${kpi('Kloof #1 – #2', Fmt.dec(gap12, 3) + ' pt')}
+          ${kpi('Artiesten in top 100', Fmt.int(artists), `${Fmt.int(listAll.length)} nummers met score`)}
+        </section>
+        <section class="sec card"><h3>Ultimate Points per positie</h3><p class="sec-lead">Top 100 in teal, plaatsen 101–120 in goud.</p><div class="chart-box"><canvas id="c-ult"></canvas></div></section>
+        <section class="sec"><div class="sec-head"><div><h2>De Ultimate 100</h2><p class="sec-lead">Alle ${D.lists.length} lijsten gecombineerd (gerangschikt op Ultimate Points).</p></div>${regExport('ultiem-all', 'De Ultimate 100 (Alle lijsten)', top)}</div>
+          <div class="card card-flush"><div class="table-wrap"><table class="clean">
+            <thead><tr><th class="num">#</th><th>Artiest</th><th>Nummer</th><th class="num">Ultimate Points</th><th class="num">Kloof ↑</th><th class="num">Count</th><th class="num">Beste</th><th class="num">Epic Rank</th></tr></thead>
+            <tbody>${top.map((s, k) => {
+              const best = Math.min(...Object.values(s.x));
+              const gap = k > 0 ? Math.round((top[k - 1].up - s.up) * 1000) / 1000 : 0;
+              return `<tr class="click" data-song="${s.id}"><td class="num"><span class="rank">${s.ur}</span></td><td>${esc(s.a)}</td><td>${songCell(s)}</td><td class="num">${Fmt.dec(s.up, 3)}</td><td class="num muted">${k ? (gap ? '−' + Fmt.dec(gap, 3) : '=') : '—'}</td><td class="num">${s.uc || Object.keys(s.x).length}</td><td class="num">${isFinite(best) ? '#' + best : '—'}</td><td class="num">${s.p ? '#' + s.r : '<span class="muted">—</span>'}</td></tr>`;
+            }).join('')}</tbody></table></div></div></section>
+        <section class="sec"><div class="sec-head"><div><h2>Op de wip</h2><p class="sec-lead">Plaatsen 101 tot 120, en hoeveel punten ze tekortkomen voor de Ultimate 100.</p></div></div>
+          <div class="card card-flush"><div class="table-wrap"><table class="clean">
+            <thead><tr><th class="num">#</th><th>Artiest</th><th>Nummer</th><th class="num">Ultimate Points</th><th class="num">Tekort</th></tr></thead>
+            <tbody>${bubble.map(s => `<tr class="click" data-song="${s.id}"><td class="num">${s.ur}</td><td>${esc(s.a)}</td><td>${songCell(s)}</td><td class="num">${Fmt.dec(s.up, 3)}</td><td class="num">${Fmt.dec(Math.max(0, cutoff - s.up), 3)}</td></tr>`).join('')}</tbody>
+          </table></div></div></section>`;
+      Charts.draw('c-ult', {
+        type: 'bar',
+        data: { labels: chartSet.map(s => s.ur), datasets: [{ label: 'Ultimate Points', data: chartSet.map(s => s.up), backgroundColor: chartSet.map(s => s.ur <= 100 ? Charts.C.dirk : Charts.C.warm), barPercentage: 1, categoryPercentage: 0.9 }] },
+        options: { plugins: { legend: { display: false }, tooltip: { callbacks: { title: c => { const s = chartSet[c[0].dataIndex]; return `#${s.ur} ${s.a} – ${s.s}`; }, label: c => `${Fmt.dec(c.parsed.y, 3)} punten` } } }, scales: { x: { ticks: { maxTicksLimit: 12 }, grid: { display: false } }, y: { beginAtZero: true } } }
+      });
+      return;
+    }
+
     const top = D.ultimate.filter(s => s.r <= 100);
     const bubble = D.ultimate.filter(s => s.r > 100).slice(0, 20);
     const cutoff = top.length ? top[top.length - 1].p : 0;
@@ -340,6 +427,7 @@
     const tzOverlap = top.filter(s => s.tz).length;
     const pts1 = D.points[1], pts100 = D.points[100];
     $('view').innerHTML = `
+      ${modeToggle}
       <div class="note-strip"><strong>Hoe werkt Epic Points?</strong> Elke notering in een van de ${D.pointsLists} Epic 100- en Mighty 100-lijsten levert punten op volgens de tabel <em>1-100</em>${pts1 ? ` (#1 = ${Fmt.int(pts1)} punten${pts100 ? `, #100 = ${Fmt.int(pts100)}` : ''})` : ''}. De som bepaalt de Epic Rank. Genrelijsten, Top 500 en Live 'n' Loud tellen niet mee.</div>
       <section class="sec grid-4">
         ${kpi('Grens top 100', Fmt.int(cutoff) + ' pt', 'punten van plaats 100', 'accent')}
@@ -684,6 +772,12 @@
   }
 
   document.addEventListener('click', e => {
+    const ultBtn = e.target.closest('[data-ult-mode]');
+    if (ultBtn) {
+      UI.ultMode = ultBtn.dataset.ultMode;
+      route();
+      return;
+    }
     const scopeBtn = e.target.closest('[data-scope]');
     if (scopeBtn) {
       UI.includeExt = scopeBtn.dataset.scope === 'all';
