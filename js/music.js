@@ -4,7 +4,7 @@
   const $ = (id) => document.getElementById(id);
   const D = { lists: [], songs: [], points: {}, series: {} };
   const UI = { showAll: false, includeExt: false, ultMode: 'epic' };
-  const EXT_SERIES = new Set(['Tijdloze', 'Willy 1000', 'KINK 1500', 'Rolling Stone 500']);
+  const EXT_SERIES = new Set(['Tijdloze', 'Willy 1000', 'KINK 1500', 'Rolling Stone 500', '100 op 1', 'Eigen Kweek', 'Belpop 100', 'Classics 100 / 1000', 'De Lage Landenlijst']);
 
   /* ---------- data ---------- */
   function isExternalList(l) {
@@ -117,7 +117,12 @@
       if (n === 'Willy 1000') return 11;
       if (n === 'KINK 1500') return 12;
       if (n === 'Rolling Stone 500') return 13;
-      return 14;
+      if (n === 'Belpop 100') return 14;
+      if (n === 'Classics 100 / 1000') return 15;
+      if (n === 'De Lage Landenlijst') return 16;
+      if (n === '100 op 1') return 17;
+      if (n === 'Eigen Kweek') return 18;
+      return 19;
     };
     const groups = Object.keys(D.series).sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
     return `<select class="select" id="${id}">` + groups.map(g =>
@@ -301,6 +306,11 @@
           : name === 'Willy 1000' ? '#A45D5D'
           : name === 'KINK 1500' ? '#5A6D9A'
           : name === 'Rolling Stone 500' ? '#6B8B6E'
+          : name === 'Belpop 100' ? '#9C6B30'
+          : name === 'Classics 100 / 1000' ? '#6D5C8A'
+          : name === 'De Lage Landenlijst' ? '#4F7A6E'
+          : name === '100 op 1' ? '#8C4E5D'
+          : name === 'Eigen Kweek' ? '#707B4A'
           : Charts.C.series[(k + 2) % Charts.C.series.length];
         return {
           label: name,

@@ -282,14 +282,18 @@
   const EXT_PRESETS = [
     {
       id: 'willy1000',
+      provider: 'hitdossier',
+      batchSize: 1,
       title: 'Willy 1000',
       source: 'hitdossier-online.nl',
       series: 'Willy 1000',
       years: ['2022', '2023', '2024', '2025', '2026'],
-      note: '1.000 nummers per jaar · telt niet mee in Epic Points.'
+      note: '1.000 nummers per jaar · telt mee in Ultimate Points, niet in Epic Points.'
     },
     {
       id: 'kink1500',
+      provider: 'hitdossier',
+      batchSize: 1,
       title: 'KINK 1500',
       source: 'hitdossier-online.nl',
       series: 'KINK 1500',
@@ -298,11 +302,63 @@
     },
     {
       id: 'rollingstone500',
+      provider: 'hitdossier',
+      batchSize: 1,
       title: 'Rolling Stone Top 500',
       source: 'hitdossier-online.nl',
       series: 'Rolling Stone 500',
       years: ['2004', '2010', '2021'],
       note: '500 nummers per editie (2024 staat nog niet op hitdossier-online.nl).'
+    },
+    {
+      id: '100-op-1',
+      provider: 'hitnoteringen',
+      batchSize: 5,
+      title: '100 op 1 (Radio 1)',
+      source: 'hitnoteringen.be',
+      series: '100 op 1',
+      years: ['2002', '2003', '2004', '2005', '2006', '2007', '2008', '2009', '2010', '2011', '2012', '2013', '2014', '2015'],
+      note: '14 edities · 100 nummers per jaar.'
+    },
+    {
+      id: 'eigen-kweek',
+      provider: 'hitnoteringen',
+      batchSize: 6,
+      title: 'Eigen Kweek',
+      source: 'hitnoteringen.be',
+      series: 'Eigen Kweek',
+      years: ['2012', '2013', '2014', '2015', '2016', '2018'],
+      note: '6 edities · 100 nummers per jaar.'
+    },
+    {
+      id: 'belpop-100',
+      provider: 'hitnoteringen',
+      batchSize: 5,
+      title: 'Belpop 100',
+      source: 'hitnoteringen.be',
+      series: 'Belpop 100',
+      years: ['2002', '2003', '2004', '2005', '2006', '2007', '2008', '2009', '2010', '2011', '2012', '2013', '2014', '2015', '2016', '2017', '2018', '2019', '2021', '2022', '2023', '2024', '2025', '2026'],
+      note: '24 edities (2020 niet op hitnoteringen.be) · 100 nummers per jaar.'
+    },
+    {
+      id: 'classics-100-1000',
+      provider: 'hitnoteringen',
+      batchSize: 2,
+      title: 'Classics 100 / 1000',
+      source: 'hitnoteringen.be',
+      series: 'Classics 100 / 1000',
+      years: ['2012', '2013', '2014', '2015', '2016', '2017', '2018', '2019', '2020', '2021', '2022', '2023', '2024', '2025', '2026'],
+      note: '15 edities · 100 tot 1.000 nummers per jaar.'
+    },
+    {
+      id: 'de-lage-landenlijst',
+      provider: 'hitnoteringen',
+      batchSize: 5,
+      title: 'De Lage Landenlijst',
+      source: 'hitnoteringen.be',
+      series: 'De Lage Landenlijst',
+      years: ['2016', '2017', '2018', '2019', '2020', '2021', '2022', '2023', '2024', '2025', '2026'],
+      note: '11 edities · 100 nummers per jaar.'
     }
   ];
 
@@ -379,16 +435,16 @@
         <div class="ext-card">
           <div class="ext-card-head">
             <div>
-              <h3>Vrije HitDossier-lijst (URL)</h3>
-              <span class="mono" style="font-size:10px;">Voor toekomstige edities of andere lijsten (bv. 2027 Willy 1000)</span>
+              <h3>Vrije lijst-URL</h3>
+              <span class="mono" style="font-size:10px;">hitdossier-online.nl of hitnoteringen.be (bv. toekomstige edities)</span>
             </div>
             <label style="font-size:12.5px;color:var(--muted);display:inline-flex;align-items:center;gap:6px;cursor:pointer;">
               <input type="checkbox" id="ext-preset-new" ${ST.extPresetAddNew ? 'checked' : ''} style="accent-color:var(--dirk);" /> Nieuwe nummers toevoegen
             </label>
           </div>
           <div class="filters" style="width:100%;margin-top:8px;">
-            <input class="input" id="in-hd-url" style="flex:2;min-width:220px;" type="url" placeholder="https://www.hitdossier-online.nl/..." />
-            <input class="input" id="in-hd-name" style="flex:1;min-width:160px;" type="text" placeholder="Kolomnaam (bv. 2027 Willy 1000)" />
+            <input class="input" id="in-hd-url" style="flex:2;min-width:220px;" type="url" placeholder="https://www.hitnoteringen.be/hitlijsten/... of https://www.hitdossier-online.nl/..." />
+            <input class="input" id="in-hd-name" style="flex:1;min-width:160px;" type="text" placeholder="Kolomnaam (bv. 2027 Belpop 100)" />
             <button class="btn btn-ghost btn-sm" type="button" id="btn-hd-preview" ${ST.extBusy ? 'disabled' : ''}>Preview</button>
             <button class="btn btn-sm" type="button" id="btn-hd-commit" ${ST.extBusy ? 'disabled' : ''}>Direct toevoegen</button>
           </div>
@@ -900,24 +956,24 @@
       return;
     }
 
+    const provider = preset.provider || 'hitdossier';
+    const batchSize = preset.batchSize || 1;
     ST.extBusy = true;
     let done = 0;
     let totalAdded = 0;
     let totalMatched = 0;
     try {
-      for (const yr of years) {
-        ST.extLog = `${preset.title} ${yr} ophalen en opslaan (${done}/${years.length})…`;
+      for (let i = 0; i < years.length; i += batchSize) {
+        const chunk = years.slice(i, i + batchSize);
+        const label = chunk.length > 1 ? `${chunk[0]}–${chunk[chunk.length - 1]}` : chunk[0];
+        ST.extLog = `${preset.title} ${label} ophalen en opslaan (${done}/${years.length})…`;
         renderBeheer('import');
-        const res = await Api.post({
-          action: 'musicFetchExternalList',
-          source: 'hitdossier',
-          preset: preset.id,
-          year: yr,
-          addNewRows: ST.extPresetAddNew,
-          commit: true
-        });
-        if (!res.success) throw new Error(`${preset.title} ${yr}: ${res.error || 'mislukt'}`);
-        done++;
+        const payload = provider === 'hitnoteringen'
+          ? { action: 'musicFetchExternalList', source: 'hitnoteringen', preset: preset.id, years: chunk, addNewRows: ST.extPresetAddNew, commit: true }
+          : { action: 'musicFetchExternalList', source: 'hitdossier', preset: preset.id, year: chunk[0], addNewRows: ST.extPresetAddNew, commit: true };
+        const res = await Api.post(payload);
+        if (!res.success) throw new Error(`${preset.title} ${label}: ${res.error || 'mislukt'}`);
+        done += res.listsImported || chunk.length;
         totalAdded += res.addedRows || 0;
         totalMatched += res.matchedCells || 0;
       }
@@ -936,14 +992,17 @@
   async function fetchCustomHitDossier(commit) {
     const url = ($('in-hd-url') && $('in-hd-url').value || '').trim();
     const listName = ($('in-hd-name') && $('in-hd-name').value || '').trim();
-    if (!url) { toast('Plak eerst een geldige hitdossier-online.nl URL.'); return; }
+    if (!url) { toast('Plak eerst een geldige hitnoteringen.be of hitdossier-online.nl URL.'); return; }
+    const isHitnoteringen = /^https:\/\/(www\.)?hitnoteringen\.(be|nl)\//i.test(url);
+    const source = isHitnoteringen ? 'hitnoteringen' : 'hitdossier';
+    const srcLabel = isHitnoteringen ? 'Hitnoteringen' : 'HitDossier';
     ST.extBusy = true;
     ST.extLog = commit ? 'Lijst ophalen en rechtstreeks opslaan…' : 'Lijst ophalen voor preview…';
     renderBeheer('import');
     try {
       const res = await Api.post({
         action: 'musicFetchExternalList',
-        source: 'hitdossier',
+        source,
         url,
         listName,
         addNewRows: ST.extPresetAddNew,
@@ -957,7 +1016,7 @@
         await window.MusicApp.reload();
       } else {
         ST.extLog = '';
-        matchIncomingTracks(res.tracks || [], `HitDossier: ${res.listName}`, res.listName);
+        matchIncomingTracks(res.tracks || [], `${srcLabel}: ${res.listName}`, res.listName);
         toast(`${(res.tracks || []).length} nummers opgehaald uit "${res.listName}"`);
       }
     } catch (e) {
