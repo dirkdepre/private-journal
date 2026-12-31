@@ -816,6 +816,24 @@
     }
   }
 
+  let toastTimer = null;
+  function showToast(msg) {
+    const el = $('toast');
+    if (!el) return;
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('show'), 2800);
+  }
+
+  function syncCoverActions() {
+    const sheetBtn = $('btn-sheet');
+    if (sheetBtn) {
+      sheetBtn.href = D.sheetUrl || '#';
+      sheetBtn.hidden = !D.sheetUrl;
+    }
+  }
+
   window.MusicApp = {
     data: D,
     reload: async () => {
@@ -825,11 +843,30 @@
         window.Tijdloze ? window.Tijdloze.load() : Promise.resolve(null)
       ]);
       prepare(epic);
+      syncCoverActions();
       applyEnrichment();
       $('lead').textContent = leadText();
       route();
     }
   };
+
+  const refreshBtn = $('btn-refresh');
+  if (refreshBtn) {
+    refreshBtn.addEventListener('click', async () => {
+      if (refreshBtn.disabled) return;
+      refreshBtn.disabled = true;
+      refreshBtn.textContent = 'Vernieuwen…';
+      try {
+        await window.MusicApp.reload();
+        showToast('Gegevens live vernieuwd uit Google Sheets.');
+      } catch (e) {
+        showToast('Vernieuwen mislukt: ' + (e && e.message ? e.message : 'onbekende fout'));
+      } finally {
+        refreshBtn.disabled = false;
+        refreshBtn.textContent = 'Vernieuwen';
+      }
+    });
+  }
 
   window.addEventListener('hashchange', route);
   Api.boot(async () => {
@@ -838,6 +875,7 @@
       window.Tijdloze ? window.Tijdloze.load() : Promise.resolve(null)
     ]);
     prepare(epic);
+    syncCoverActions();
     applyEnrichment();
     $('loading').hidden = true; $('app').hidden = false;
     $('lead').textContent = leadText();
