@@ -65,7 +65,7 @@
     D.lists.forEach(l => l.entries.sort((a, b) => a.rank - b.rank));
     D.series = {};
     D.lists.forEach(l => (D.series[l.series] = D.series[l.series] || []).push(l.idx));
-    Object.values(D.series).forEach(arr => arr.sort((a, b) => D.lists[a].sort - D.lists[b].sort));
+    Object.values(D.series).forEach(arr => arr.sort((a, b) => (D.lists[a].sort - D.lists[b].sort) || (a - b)));
     D.lists.forEach(l => {
       const arr = D.series[l.series], pos = arr.indexOf(l.idx);
       l.prev = pos > 0 ? arr[pos - 1] : null;
@@ -109,25 +109,11 @@
   const kpi = (label, val, sub, cls = '') => `<div class="kpi"><div class="kpi-label">${esc(label)}</div><div class="kpi-val ${cls}">${val}</div>${sub ? `<div class="kpi-sub">${sub}</div>` : ''}</div>`;
 
   function listSelect(id, selected) {
-    const rank = n => {
-      if (n === 'Mighty 100') return 0;
-      if (n === 'Epic 100') return 1;
-      if (!EXT_SERIES.has(n)) return 2;
-      if (n === 'Tijdloze') return 10;
-      if (n === 'Willy 1000') return 11;
-      if (n === 'KINK 1500') return 12;
-      if (n === 'Rolling Stone 500') return 13;
-      if (n === 'Belpop 100') return 14;
-      if (n === 'Classics 100 / 1000') return 15;
-      if (n === 'De Lage Landenlijst') return 16;
-      if (n === '100 op 1') return 17;
-      if (n === 'Eigen Kweek') return 18;
-      return 19;
-    };
-    const groups = Object.keys(D.series).sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
-    return `<select class="select" id="${id}">` + groups.map(g =>
-      `<optgroup label="${esc(EXT_SERIES.has(g) ? 'Extern · ' + g : g)}">` + [...D.series[g]].reverse().map(i => `<option value="${i}" ${i === selected ? 'selected' : ''}>${esc(D.lists[i].label)}</option>`).join('') + '</optgroup>'
-    ).join('') + '</select>';
+    const groups = Object.keys(D.series).sort((a, b) => Math.min(...D.series[a]) - Math.min(...D.series[b]));
+    return `<select class="select" id="${id}">` + groups.map(g => {
+      const isExt = D.series[g].some(i => D.lists[i] && D.lists[i].isExternal);
+      return `<optgroup label="${esc(isExt ? 'Extern · ' + g : g)}">` + [...D.series[g]].reverse().map(i => `<option value="${i}" ${i === selected ? 'selected' : ''}>${esc(D.lists[i].label)}</option>`).join('') + '</optgroup>';
+    }).join('') + '</select>';
   }
 
   function movement(l, e) {

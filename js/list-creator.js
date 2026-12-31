@@ -499,10 +499,11 @@
     const prevMap = getPrevRankMap(prevList);
     const ft = ST.filterText.trim().toLowerCase();
 
-    const listGroups = Object.keys(d.series || {}).sort();
-    const loadOptions = listGroups.map(g =>
-      `<optgroup label="${esc(g)}">${[...d.series[g]].reverse().map(i => `<option value="${i}" ${String(i) === String(ST.loadListIdx) ? 'selected' : ''}>${esc(d.lists[i].label)}</option>`).join('')}</optgroup>`
-    ).join('');
+    const listGroups = Object.keys(d.series || {}).sort((a, b) => Math.min(...d.series[a]) - Math.min(...d.series[b]));
+    const loadOptions = listGroups.map(g => {
+      const isExt = d.series[g].some(i => d.lists[i] && d.lists[i].isExternal);
+      return `<optgroup label="${esc(isExt ? 'Extern · ' + g : g)}">${[...d.series[g]].reverse().map(i => `<option value="${i}" ${String(i) === String(ST.loadListIdx) ? 'selected' : ''}>${esc(d.lists[i].label)}</option>`).join('')}</optgroup>`;
+    }).join('');
 
     const visibleIndices = [];
     for (let i = 0; i < ST.length; i++) {
