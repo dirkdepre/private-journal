@@ -4,14 +4,15 @@
   const $ = (id) => document.getElementById(id);
   const D = { lists: [], songs: [], points: {}, series: {} };
   const UI = { showAll: false, includeExt: false, ultMode: 'epic' };
-  const EXT_SERIES = new Set(['Tijdloze', 'Willy 1000', 'KINK 1500', 'Rolling Stone 500', '100 op 1', 'Eigen Kweek', 'Belpop 100', 'Classics 100 / 1000', 'De Lage Landenlijst']);
+  const EXT_SERIES = new Set(['Tijdloze', 'Willy 1000', 'KINK 1500', 'Rolling Stone 500', '100 op 1', 'Eigen Kweek', 'Belpop 100', 'Classics 100 / 1000', 'De Lage Landenlijst', 'NPO Top 2000', 'Blend 153', 'Blend 1000']);
+  const isExternalSeries = (name) => EXT_SERIES.has(name) || /^blend\s+\d+$/i.test(name || '') || /^(?:npo\s+)?top\s+2000$/i.test(name || '');
 
   /* ---------- data ---------- */
   function isExternalList(l) {
-    return !!(l && (l.isExternal || EXT_SERIES.has(l.series)));
+    return !!(l && (l.isExternal || isExternalSeries(l.series)));
   }
   function seriesName(l) {
-    if (l.series === 'Epic 100' || l.series === 'Mighty 100' || EXT_SERIES.has(l.series)) return l.series;
+    if (l.series === 'Epic 100' || l.series === 'Mighty 100' || isExternalSeries(l.series)) return l.series;
     return l.name.replace(/^[\d.\s-]+/, '').trim() || l.name;
   }
   function editionLabel(l) {
@@ -283,9 +284,9 @@
         </table></div></div></section>`;
     const toX = (l) => Math.floor(l.sort / 100) + ((l.sort % 100) - 1) / 12;
     const buildSeriesDatasets = (includeExt) => Object.entries(D.series)
-      .filter(([name, arr]) => arr.length > 1 && (includeExt || !EXT_SERIES.has(name)) && arr.some(i => s.x[i]))
+      .filter(([name, arr]) => arr.length > 1 && (includeExt || !isExternalSeries(name)) && arr.some(i => s.x[i]))
       .map(([name, arr], k) => {
-        const isExt = EXT_SERIES.has(name);
+        const isExt = isExternalSeries(name);
         const col = name === 'Mighty 100' ? Charts.C.dirk
           : name === 'Epic 100' ? Charts.C.warm
           : name === 'Tijdloze' ? '#8C857B'
@@ -600,7 +601,7 @@
         <div class="table-wrap"><table class="clean"><thead><tr><th>Nummer</th><th class="num">Gem. positie</th></tr></thead>
         <tbody>${always.map(x => `<tr class="click" data-song="${x.s.id}"><td><strong>${esc(x.s.s)}</strong><div class="muted">${esc(x.s.a)}</div></td><td class="num">${Fmt.dec(x.avg, 1)}</td></tr>`).join('') || '<tr><td colspan="2" class="empty">Geen enkel nummer stond in elke editie.</td></tr>'}</tbody></table></div></div>`;
     };
-    const longest = activeCharted().map(s => ({ s, st: streaks(s) })).filter(x => x.st.len > 1 && (UI.includeExt || !EXT_SERIES.has(x.st.series))).sort((a, b) => b.st.len - a.st.len || b.s.p - a.s.p).slice(0, 25);
+    const longest = activeCharted().map(s => ({ s, st: streaks(s) })).filter(x => x.st.len > 1 && (UI.includeExt || !isExternalSeries(x.st.series))).sort((a, b) => b.st.len - a.st.len || b.s.p - a.s.p).slice(0, 25);
     const epicEver = D.songs.filter(s => (D.series['Epic 100'] || []).length && (D.series['Epic 100'] || []).every(i => s.x[i]));
     const mightyEver = D.songs.filter(s => (D.series['Mighty 100'] || []).length && (D.series['Mighty 100'] || []).every(i => s.x[i]));
     const everAll = Array.from(new Map([...epicEver, ...mightyEver].map(s => [s.id, s])).values());
