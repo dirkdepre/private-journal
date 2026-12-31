@@ -11,9 +11,17 @@
   function skeleton(cfg) {
     return `
     <header class="cover">
-      <p class="eyebrow">dirkdepre.net · Private Journal</p>
-      <h1>${esc(cfg.title)}</h1>
-      <p class="lead">${esc(cfg.lead)}</p>
+      <div class="cover-top">
+        <div>
+          <p class="eyebrow">dirkdepre.net · Private Journal</p>
+          <h1>${esc(cfg.title)}</h1>
+          <p class="lead">${esc(cfg.lead)}</p>
+        </div>
+        <div class="cover-actions">
+          <a class="btn btn-ghost btn-sm" id="btn-sheet" href="#" target="_blank" rel="noopener" hidden>Open Google Sheet ↗</a>
+          <button class="btn btn-ghost btn-sm" id="btn-refresh" type="button">Vernieuwen</button>
+        </div>
+      </div>
     </header>
     <p class="loading" id="loading">Laden uit Google Sheets…</p>
     <div id="app" hidden>
@@ -23,7 +31,10 @@
           <select class="select" id="f-group" aria-label="${esc(cfg.group.label)}"></select>
           <input class="input search" id="f-q" type="search" placeholder="Zoek op datum of notitie…">
         </div>
-        <button class="btn" id="btn-add">+ ${esc(cfg.addLabel)}</button>
+        <div class="toolbar-actions">
+          ${cfg.nikeSync ? '<button class="btn btn-ghost" id="btn-nike-sync" type="button">Sync Nike</button>' : ''}
+          <button class="btn" id="btn-add">+ ${esc(cfg.addLabel)}</button>
+        </div>
       </div>
 
       <section class="sec">
@@ -82,7 +93,8 @@
         <div class="form-msg" id="m-msg"></div>
         <div class="modal-actions"><button type="button" class="btn btn-ghost" id="m-cancel">Annuleren</button><button class="btn" type="submit">Opslaan</button></div>
       </form>
-    </div>`;
+    </div>
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>`;
   }
 
   function init(cfg) {
@@ -90,9 +102,30 @@
     const S = { items: [], period: 'all', group: '', q: '', sort: { key: 'date', dir: -1 }, page: 0, pageSize: 25 };
     const $ = (id) => document.getElementById(id);
 
+    let toastTimer = null;
+    function showToast(msg) {
+      const el = $('toast');
+      if (!el) return;
+      el.textContent = msg;
+      el.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.remove('show'), 3200);
+    }
+
+    const helpers = {
+      reload: () => load(true),
+      toast: showToast,
+      get openBtn() { return $('btn-nike-sync'); }
+    };
+
     /* ---------- data ---------- */
     async function load(fresh) {
       const res = await Api.get('runs', { fresh });
+      const sheetBtn = $('btn-sheet');
+      if (sheetBtn) {
+        sheetBtn.href = res.sheetUrl || '#';
+        sheetBtn.hidden = !res.sheetUrl;
+      }
       S.items = (cfg.source(res) || []).map(r => {
         const km = num(cfg.km(r)), min = num(cfg.min(r));
         const date = String(r.date || '').slice(0, 10);
@@ -105,6 +138,7 @@
       }).filter(i => i.t);
       buildFilterOptions();
       render();
+      if (cfg.onLoaded) cfg.onLoaded(res, helpers);
     }
 
     function buildFilterOptions() {
@@ -371,6 +405,27 @@
     $('m-extra-label').textContent = cfg.extraInput.label;
     $('m-extra').placeholder = cfg.extraInput.placeholder;
     $('m-km').placeholder = cfg.kmPlaceholder;
+
+    const refreshBtn = $('btn-refresh');
+    if (refreshBtn) {
+      refreshBtn.addEventListener('click', async () => {
+        if (refreshBtn.disabled) return;
+        refreshBtn.disabled = true;
+        refreshBtn.textContent = 'Vernieuwen…';
+        try {
+          Api.clearCache();
+          await load(true);
+          showToast('Gegevens live vernieuwd uit Google Sheets.');
+        } catch (e) {
+          showToast('Vernieuwen mislukt: ' + (e && e.message ? e.message : 'onbekende fout'));
+        } finally {
+          refreshBtn.disabled = false;
+          refreshBtn.textContent = 'Vernieuwen';
+        }
+      });
+    }
+
+    if (cfg.onInit) cfg.onInit(helpers);
 
     Api.boot(async () => { await load(false); $('loading').hidden = true; $('app').hidden = false; })
       .catch(e => { $('loading').textContent = 'Kon de data niet laden: ' + e.message; });

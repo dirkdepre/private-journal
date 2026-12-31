@@ -203,6 +203,7 @@ td.muted, .muted { color: var(--soft); }
 .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
 .form-msg { font-size: 13px; color: var(--soft); min-height: 18px; margin-top: 6px; }
 .form-msg.err { color: #9E3122; }
+.form-msg.ok { color: var(--dirk); }
 .lock { position: fixed; inset: 0; background: var(--bg); display: none; align-items: center; justify-content: center; padding: 24px; z-index: 60; }
 .lock.open { display: flex; }
 .lock .card { max-width: 420px; width: 100%; padding: 28px; }
@@ -929,4 +930,60 @@ table.clean tr.row-warn td { background: #FDF9EF; }
 }
 @media (max-width: 620px) {
   .ext-grid { grid-template-columns: 1fr; }
+}
+
+/* ---------- Nike Sync (Lopen · sessie-only) ---------- */
+.toolbar-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.modal.nike-modal { max-width: 720px; width: min(720px, 95vw); }
+.nike-bm-box {
+  background: var(--tint);
+  border: 1px dashed var(--border-strong);
+  border-radius: 10px;
+  padding: 12px 14px;
+  margin-bottom: 14px;
+}
+.nike-bm-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+.nike-bm-links { display: flex; flex-wrap: wrap; gap: 8px; }
+.nike-bm-drag {
+  display: inline-flex;
+  align-items: center;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: var(--dirk);
+  color: #fff;
+  font-size: 12.5px;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: grab;
+}
+.nike-bm-drag:hover { opacity: 0.9; }
+.nike-acc-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-bottom: 12px; }
+.nike-acc-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px 14px;
+}
+.nike-acc-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.nike-acc-badges { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.nike-acc-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.nike-sync-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  background: var(--tint);
+  border-radius: 8px;
+  margin-bottom: 10px;
+}
+.nike-check { display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--muted); cursor: pointer; }
+.nike-check input { accent-color: var(--dirk); }
+.nike-sync-btns { display: flex; flex-wrap: wrap; gap: 8px; }
+.nike-help { margin-top: 10px; font-size: 12.5px; color: var(--muted); }
+.nike-help summary { cursor: pointer; font-weight: 600; color: var(--ink); }
+.nike-help ol { margin: 6px 0 0 18px; padding: 0; line-height: 1.5; }
+@media (max-width: 680px) {
+  .nike-acc-grid { grid-template-columns: 1fr; }
 }
